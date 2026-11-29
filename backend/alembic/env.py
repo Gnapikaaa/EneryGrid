@@ -4,7 +4,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 import app.models  # noqa: F401 - register all SQLAlchemy models on Base.metadata
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_postgres_url
 from app.core.database import Base
 
 config = context.config
@@ -18,7 +18,7 @@ target_metadata = Base.metadata
 def get_database_url() -> str:
     url = config.get_main_option("sqlalchemy.url")
     if url:
-        return url
+        return normalize_postgres_url(url)
     return get_settings().database_url
 
 

@@ -7,6 +7,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.core.constants import Environment
+from app.core.database_url import normalize_postgres_url
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ROOT_DIR = _BACKEND_DIR.parent
@@ -134,9 +135,17 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
-        if not value or not value.startswith("postgresql"):
-            raise ValueError("DATABASE_URL must be a valid PostgreSQL SQLAlchemy URL.")
-        return value
+        return normalize_postgres_url(value)
+
+    @field_validator("test_database_url")
+    @classmethod
+    def validate_test_database_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            return None
+        return normalize_postgres_url(stripped)
 
     @field_validator("jwt_algorithm")
     @classmethod

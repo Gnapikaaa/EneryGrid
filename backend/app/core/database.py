@@ -2,7 +2,7 @@ from collections.abc import Generator
 from sqlalchemy import Engine, MetaData, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_postgres_url
 
 NAMING_CONVENTION: dict[str, str] = {
     "ix": "ix_%(column_0_label)s",
@@ -19,7 +19,7 @@ class Base(DeclarativeBase):
 
 def build_engine(database_url: str) -> Engine:
     return create_engine(
-        database_url,
+        normalize_postgres_url(database_url),
         pool_pre_ping=True,
         pool_size=5,
         max_overflow=10,

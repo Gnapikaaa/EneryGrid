@@ -115,3 +115,85 @@ def test_allowed_origins_dotenv_formats(tmp_path) -> None:
     assert s_empty.allowed_origins == []
 
 
+@pytest.mark.parametrize(
+    ("raw_url", "expected_url"),
+    [
+        (
+            "postgresql://neondb_owner:pass@ep-demo.aws.neon.tech/neondb?sslmode=require",
+            "postgresql+psycopg://neondb_owner:pass@ep-demo.aws.neon.tech/neondb?sslmode=require",
+        ),
+        (
+            "postgres://neondb_owner:pass@ep-demo.aws.neon.tech/neondb?sslmode=require",
+            "postgresql+psycopg://neondb_owner:pass@ep-demo.aws.neon.tech/neondb?sslmode=require",
+        ),
+        (
+            "postgresql+psycopg://user:pass@localhost:5432/energygrid",
+            "postgresql+psycopg://user:pass@localhost:5432/energygrid",
+        ),
+    ],
+)
+def test_settings_normalizes_postgres_url_formats(raw_url: str, expected_url: str) -> None:
+    settings = Settings(
+        _env_file=None,
+        environment=Environment.DEVELOPMENT,
+        database_url=raw_url,
+        test_database_url=raw_url,
+    )
+    assert settings.database_url == expected_url
+    assert settings.test_database_url == expected_url
+
+
+def test_settings_rejects_invalid_database_urls() -> None:
+    for invalid in ("", "sqlite:///local.db", "mysql://user:pass@localhost:3306/db"):
+        with pytest.raises(ValidationError, match="PostgreSQL"):
+            Settings(
+                _env_file=None,
+                environment=Environment.DEVELOPMENT,
+                database_url=invalid,
+            )
+
+
+def test_alembic_get_database_url_normalizes_all_formats(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.util
+    from pathlib import Path
+    from types import SimpleNamespace
+    from contextlib import nullcontext
+
+    env_path = Path(__file__).resolve().parents[1] / "alembic" / "env.py"
+
+    for raw_url, expected_url in [
+        ("postgresql://user:pass@db.neon.tech/app?sslmode=require", "postgresql+psycopg://user:pass@db.neon.tech/app?sslmode=require"),
+        ("postgres://user:pass@db.neon.tech/app?sslmode=require", "postgresql+psycopg://user:pass@db.neon.tech/app?sslmode=require"),
+        ("postgresql+psycopg://user:pass@localhost:5432/app", "postgresql+psycopg://user:pass@localhost:5432/app"),
+    ]:
+        stub_cfg = SimpleNamespace(
+            config_file_name=None,
+            config_ini_section="alembic",
+            get_main_option=lambda key, _u=raw_url: _u if key == "sqlalchemy.url" else None,
+            get_section=lambda *_args, **_kwargs: {},
+        )
+        stub_context = SimpleNamespace(
+            config=stub_cfg,
+            is_offline_mode=lambda: True,
+            configure=lambda **_kwargs: None,
+            begin_transaction=lambda: nullcontext(),
+            run_migrations=lambda: None,
+        )
+        import alembic
+
+        monkeypatch.setattr(alembic, "context", stub_context)
+        spec = importlib.util.spec_from_file_location("test_alembic_env_mod", env_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        assert module.get_database_url() == expected_url
+
+        # Also verify fallback to Settings.database_url when sqlalchemy.url is unset
+        stub_cfg.get_main_option = lambda _key: None
+        monkeypatch.setattr(
+            module,
+            "get_settings",
+            lambda _u=raw_url: Settings(_env_file=None, database_url=_u),
+        )
+        assert module.get_database_url() == expected_url
+
