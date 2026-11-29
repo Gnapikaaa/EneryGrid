@@ -636,7 +636,7 @@ function createBackendFetchMock(options?: { failInsightsPatchWith409?: boolean }
   });
 }
 
-describe('EneryGrid backend-integrated dashboard', () => {
+describe('EnergyGrid backend-integrated dashboard', () => {
   beforeEach(() => {
     setStoredAccessToken('valid-test-jwt');
   });

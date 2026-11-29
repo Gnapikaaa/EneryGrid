@@ -36,3 +36,11 @@ filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.vercel]
 entrypoint = "index:app"
+
+[tool.setuptools]
+py-modules = ["index"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+exclude = ["tests*", "alembic*"]

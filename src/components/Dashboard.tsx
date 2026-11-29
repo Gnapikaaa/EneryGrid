@@ -704,7 +704,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           <div className="flex items-center gap-2.5">
             <Zap className="w-5 h-5 text-sky-700 shrink-0" aria-hidden="true" />
             <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
-              EneryGrid
+              EnergyGrid
             </span>
           </div>
           <button
@@ -859,7 +859,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
               <Menu className="w-4 h-4" />
             </button>
             <div className="flex items-center gap-2 text-sm truncate min-w-0">
-              <span className="text-slate-500 hidden sm:inline">EneryGrid</span>
+              <span className="text-slate-500 hidden sm:inline">EnergyGrid</span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
               </span>
