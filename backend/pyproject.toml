@@ -33,3 +33,6 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.vercel]
+entrypoint = "index:app"

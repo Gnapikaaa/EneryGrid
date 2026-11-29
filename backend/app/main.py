@@ -32,7 +32,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return application
 
 
-def __getattr__(name: str) -> FastAPI:
-    if name == "app":
-        return create_app()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+app: FastAPI = create_app()
+
