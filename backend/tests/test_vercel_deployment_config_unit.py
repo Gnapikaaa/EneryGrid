@@ -129,6 +129,75 @@ class TestVercelDeploymentConfig(unittest.TestCase):
             "cleanUrls must be disabled so .html is not stripped or redirected",
         )
 
+    def test_main_py_ensures_backend_root_on_sys_path(self) -> None:
+        """Verify app/main.py adds backend root to sys.path before app.* imports."""
+        main_py = _BACKEND_DIR / "app" / "main.py"
+        content = main_py.read_text(encoding="utf-8")
+
+        sys_path_pos = content.find("sys.path.insert")
+        app_import_pos = content.find("from app.")
+        self.assertGreater(sys_path_pos, -1, "app/main.py must ensure backend root is on sys.path")
+        self.assertGreater(app_import_pos, sys_path_pos, "sys.path setup must precede app.* imports")
+
+    def test_pyproject_uv_and_runtime_dependency_coverage(self) -> None:
+        """Verify pyproject.toml configures tool.uv.package=false and covers all app imports."""
+        import sys as _sys
+
+        pyproject_path = _BACKEND_DIR / "pyproject.toml"
+        with open(pyproject_path, "rb") as f:
+            data = tomllib.load(f)
+
+        uv_section = data.get("tool", {}).get("uv", {})
+        self.assertIs(
+            uv_section.get("package"),
+            False,
+            "tool.uv.package must be false so Vercel uv sync only bundles external deps into _vendor",
+        )
+
+        deps = data.get("project", {}).get("dependencies", [])
+        pyproject_dep_names = {
+            line.split(";")[0].split(">")[0].split("=")[0].split("<")[0].split("[")[0].strip().lower()
+            for line in deps
+        }
+
+        req_lines = [
+            line.strip().lower()
+            for line in (_BACKEND_DIR / "requirements.txt").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        req_dep_names = {
+            line.split(";")[0].split(">")[0].split("=")[0].split("<")[0].split("[")[0].strip()
+            for line in req_lines
+        }
+
+        import_to_dist = {
+            "fastapi": "fastapi",
+            "pydantic": "pydantic",
+            "pydantic_settings": "pydantic-settings",
+            "sqlalchemy": "sqlalchemy",
+            "argon2": "argon2-cffi",
+            "jwt": "pyjwt",
+        }
+
+        external_imports: set[str] = set()
+        for py_file in (_BACKEND_DIR / "app").rglob("*.py"):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        top = alias.name.split(".")[0]
+                        if top not in _sys.stdlib_module_names and top != "app":
+                            external_imports.add(top)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    top = node.module.split(".")[0]
+                    if top not in _sys.stdlib_module_names and top != "app":
+                        external_imports.add(top)
+
+        for mod in external_imports:
+            dist = import_to_dist.get(mod, mod)
+            self.assertIn(dist, pyproject_dep_names, f"Missing {dist} in pyproject.toml dependencies")
+            self.assertIn(dist, req_dep_names, f"Missing {dist} in requirements.txt")
+
 
 if __name__ == "__main__":
     unittest.main()

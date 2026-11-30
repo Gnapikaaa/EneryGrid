@@ -37,6 +37,9 @@ filterwarnings = ["ignore::DeprecationWarning"]
 [tool.vercel]
 entrypoint = "app.main:app"
 
+[tool.uv]
+package = false
+
 [tool.setuptools]
 py-modules = ["index"]
 
