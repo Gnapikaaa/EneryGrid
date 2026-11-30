@@ -35,7 +35,7 @@ pythonpath = ["."]
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.vercel]
-entrypoint = "index:app"
+entrypoint = "app.main:app"
 
 [tool.setuptools]
 py-modules = ["index"]

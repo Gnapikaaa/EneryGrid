@@ -28,6 +28,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is not None:
         application.dependency_overrides[get_settings] = lambda: settings
 
+    @application.get("/", tags=["system"], summary="API Root & Discovery")
+    def api_root() -> dict[str, str]:
+        return {
+            "status": "ok",
+            "service": resolved_settings.app_name,
+            "version": "0.1.0",
+            "docs": "/docs",
+            "redoc": "/redoc",
+            "openapi": "/openapi.json",
+            "health": f"{resolved_settings.api_v1_prefix}/health",
+        }
+
     application.include_router(api_router, prefix=resolved_settings.api_v1_prefix)
     return application
 
