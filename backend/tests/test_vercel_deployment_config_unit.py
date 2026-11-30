@@ -108,6 +108,27 @@ class TestVercelDeploymentConfig(unittest.TestCase):
         self.assertIn("uvicorn[standard]", dep_names, "uvicorn must be in requirements.txt")
         self.assertIn("pydantic", dep_names, "pydantic must be in requirements.txt")
 
+    def test_root_vercel_json_spa_fallback_rewrites(self) -> None:
+        """Verify root vercel.json defines catch-all fallback rewrite to /index.html for Vite SPA."""
+        root_vercel_json = _BACKEND_DIR.parent / "vercel.json"
+        self.assertTrue(root_vercel_json.exists(), "Root vercel.json must exist")
+
+        with open(root_vercel_json, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        rewrites = data.get("rewrites", [])
+        self.assertTrue(
+            any(
+                r.get("source") == "/(.*)" and r.get("destination") == "/index.html"
+                for r in rewrites
+            ),
+            "Root vercel.json must have catch-all rewrite from /(.*) to /index.html",
+        )
+        self.assertFalse(
+            data.get("cleanUrls", False),
+            "cleanUrls must be disabled so .html is not stripped or redirected",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
