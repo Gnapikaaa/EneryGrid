@@ -410,6 +410,9 @@ def test_db_insufficient_history_wakeup_on_earlier_backfill_and_immutability(
     assert target.baseline_computed_at is None
     assert target.baseline_attempt_count == 1
     assert target.baseline_retry_after == t0 + timedelta(minutes=60)
+    # The project session factory disables autoflush; persist the retry state before
+    # querying eligibility again in the same session.
+    db_session.flush()
 
     # Immediate rerun without new earlier data skips it due to cooldown
     out_noop = process_meter_baseline_chunk(
