@@ -154,7 +154,20 @@ jobs:
           PY
 
       - name: Run complete backend test suite
-        run: python -m pytest -q
+        run: |
+          set +e
+          python -m pytest -q > /tmp/pytest.log 2>&1
+          status=$?
+          cat /tmp/pytest.log
+          if [ "$status" -ne 0 ]; then
+            details=$(grep -E '^(FAILED|ERROR) ' /tmp/pytest.log | head -n 15 | tr '\n' ' ')
+            if [ -z "$details" ]; then
+              details=$(tail -n 15 /tmp/pytest.log | tr '\n' ' ')
+            fi
+            details=$(printf '%s' "$details" | sed -E 's#(postgres(?:ql)?(?:\+psycopg)?://[^:/[:space:]]+:)[^@[:space:]]+@#\1[REDACTED]@#g')
+            printf '::error file=.github/workflows/backend-migrations.yml,title=PytestFailure::%s\n' "$details"
+            exit "$status"
+          fi
 
   frontend-verification:
     runs-on: ubuntu-latest

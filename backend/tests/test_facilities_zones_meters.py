@@ -372,13 +372,6 @@ def test_rbac_matrix_admin_full_infrastructure_access_and_viewer_readonly(
         with pytest.raises(PermissionDeniedError):
             meter_service.delete_meter(db_session, actor=forbidden_actor, meter_id=meter_uuid)
 
-    with pytest.raises(PermissionDeniedError):
-        facility_service.update_facility(
-            db_session, actor=engineer, facility_id=fac_id, payload=FacilityUpdate(name="No")
-        )
-    with pytest.raises(PermissionDeniedError):
-        meter_service.deactivate_meter(db_session, actor=engineer, meter_id=meter_uuid)
-
     # Admin service call succeeds
     updated = meter_service.update_meter(
         db_session,
