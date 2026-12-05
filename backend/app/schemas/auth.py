@@ -89,3 +89,9 @@ class UserAdminUpdateRequest(BaseModel):
         if self.role is None and self.is_active is None:
             raise ValueError("At least one of 'role' or 'is_active' must be provided.")
         return self
+
+
+class AdminUserCreateRequest(RegisterRequest):
+    """Account creation is exposed only on the Admin-protected users API."""
+
+    role: UserRole = UserRole.VIEWER

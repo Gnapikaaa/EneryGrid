@@ -130,7 +130,7 @@ Authentication endpoints under `/api/v1`:
 - `POST /api/v1/auth/register` — Public viewer-only registration (`role` is always assigned `viewer`; privileged roles or extra fields are rejected).
 - `POST /api/v1/auth/login` — Email/password login returning a signed HS256 JWT access token.
 - `GET /api/v1/auth/me` — Returns the authenticated user's profile (requires `Authorization: Bearer <token>`).
-- `GET /api/v1/users`, `GET /api/v1/users/{user_id}`, `PATCH /api/v1/users/{user_id}` — Admin-only user management endpoints (role/status changes use the database as the authoritative source; admins cannot demote or deactivate themselves).
+- `GET /api/v1/users`, `GET /api/v1/users/{user_id}`, `POST /api/v1/users`, `PATCH /api/v1/users/{user_id}` — Admin-only account creation and user management endpoints (role/status changes use the database as the authoritative source; admins cannot demote or deactivate themselves).
 
 Bootstrap the first administrator interactively (passwords are prompted securely via `getpass` and never accepted as CLI arguments):
 
@@ -163,20 +163,20 @@ Endpoints under `/api/v1` (all return `401` when unauthenticated; list endpoints
   - `GET /api/v1/meters` (`facility_id`, `zone_id`, `status`, `is_active`, `search`, `page`, `page_size`)
   - `GET /api/v1/meters/{meter_id}`
   - `POST /api/v1/meters` (`admin` only; requires active parent facility and matching active zone)
-  - `PATCH /api/v1/meters/{meter_id}` (`admin` or `utility_engineer`; zone reassignment blocked with `409` if telemetry or anomaly history exists)
+  - `PATCH /api/v1/meters/{meter_id}` (`admin` only; zone reassignment blocked with `409` if telemetry or anomaly history exists)
   - `POST /api/v1/meters/{meter_id}/deactivate` (`admin` only; preserves telemetry, anomalies, and calibration audits)
   - `DELETE /api/v1/meters/{meter_id}` (`admin` only; blocked with `409` if any telemetry, anomalies, or calibration audits exist)
 
-### Role Permissions (Phase 2C)
+### Role Permissions
 
-- `admin`: Full CRUD, deactivation, and guarded deletion across facilities, zones, and meters.
-- `facility_manager`: Strictly read-only across facilities, zones, and meters until a `user_facility_assignments` migration is introduced.
-- `utility_engineer`: Read access to all facilities, zones, and meters; update (`PATCH`) access on meters only.
-- `viewer`: Strictly read-only across facilities, zones, and meters.
+- `admin`: Full application access, including facility, zone, meter, telemetry, analytics, anomaly, insight, and user management.
+- `viewer`: Read-only dashboards, facility data, analytics, anomalies, insights, and reports.
+- Public registration always creates a Viewer. Admins can create either role at `POST /api/v1/users`; only Admins can list or change account roles.
+- First Admin bootstrap is restricted to the interactive `python -m app.cli.create_admin` CLI. The password is entered using a hidden prompt.
 
 ## Phase 2D: Telemetry Ingestion
 
-Endpoints under `/api/v1/telemetry` (all require authentication; `POST` endpoints require `admin` or `utility_engineer`; `facility_manager` and `viewer` are strictly read-only):
+Endpoints under `/api/v1/telemetry` (all require authentication; `POST` endpoints require `admin`; Viewers are strictly read-only):
 
 - `POST /api/v1/telemetry/readings` — Single-reading ingestion (`201`). Validates active `Facility`/`Zone`/`Meter` hierarchy (`FOR SHARE` lock on `meters`), UTC-normalized timezone-aware timestamps, configurable overload factor (`TELEMETRY_MAX_OVERLOAD_FACTOR`, default `3.0x rated_kw`), `energy_kwh` derivation (`actual_kw * interval_seconds / 3600`) or tolerance validation (`±(5% + 0.05 kWh)` without overwriting supplied values), duplicate `(meter_id, recorded_at)` (`409`), and GiST interval overlap (`409`).
 - `POST /api/v1/telemetry/readings/bulk` — Batch ingestion (`200`). Defaults to `atomic=false` (partial success via per-row `SAVEPOINT`s inside a single outer transaction); supports `atomic=true` for full rollback on any error. Capped by `TELEMETRY_MAX_BULK_ITEMS` (default `1000`).
@@ -189,17 +189,17 @@ Migration `0003_phase2e_analytics` upgrades from `0002_soft_deactivation`, addin
 
 ### Endpoints under `/api/v1`
 
-- **Bounded Analytics Processing (`admin` or `utility_engineer` only)**:
+- **Bounded Analytics Processing (`admin` only)**:
   - `POST /api/v1/analytics/process` — Synchronously processes bounded batches (`ANALYTICS_CHUNK_SIZE` default `250`, `max_readings` default `2500`, hard cap `20000`) in per-meter chunks ordered by `(meter_id ASC, recorded_at ASC, id ASC)`.
   - Supports strict keyset cursor pagination (`cursor: {last_meter_id, last_recorded_at, last_reading_id}` validated against DB existence, timestamp, and scope -> `422` on mismatch), `reprocess`, `retry_insufficient`, and isolated `retry_exhausted` recovery (mutually exclusive with `reprocess` and `retry_insufficient` -> `422`).
-- **Anomalies (`GET` all authenticated roles; mutations `admin` or `utility_engineer` only)**:
+- **Anomalies (`GET` both roles; mutations `admin` only)**:
   - `GET /api/v1/anomalies` (`facility_id`, `zone_id`, `meter_id`, `status`, `severity`, `min_z_score`, `start_at`, `end_at`, `page`, `page_size`)
   - `GET /api/v1/anomalies/{anomaly_id}` & `GET /api/v1/anomalies/{anomaly_id}/history`
   - `POST /api/v1/anomalies/{anomaly_id}/acknowledge` (`Open -> Acknowledged`)
   - `POST /api/v1/anomalies/{anomaly_id}/investigate` (`Open | Acknowledged -> Assigned`, defaults assignee to actor)
   - `POST /api/v1/anomalies/{anomaly_id}/resolve` (`-> Resolved`, non-blank note required)
   - `POST /api/v1/anomalies/{anomaly_id}/reopen` (`Resolved -> Open`, clears assignee, non-blank note required)
-- **Energy Insights (`GET` all authenticated roles; mutations `admin` or `utility_engineer` only)**:
+- **Energy Insights (`GET` both roles; mutations `admin` only)**:
   - `GET /api/v1/insights` (`facility_id`, `zone_id`, `meter_id`, `status`, `priority`, `category`, `page`, `page_size`)
   - `GET /api/v1/insights/{insight_id}` & `GET /api/v1/insights/{insight_id}/history`
   - `PATCH /api/v1/insights/{insight_id}` (`Recommended | In Progress | Implemented` transitions; reactivating an `Implemented` row when another active row owns `dedupe_key` returns `409 Conflict`).
@@ -210,7 +210,7 @@ Migration `0003_phase2e_analytics` upgrades from `0002_soft_deactivation`, addin
 - **Anomalies & Tariff Availability**: Positive-only detection (`actual_kw - raw_mean_kw >= 2.00 kW` and `z_score >= 2.00` Elevated / `2.60` High / `3.40` Critical). Genuine `$0.0000` tariff rates produce `estimated_cost = 0.00` with `cost_estimate_status = 'available'`; unavailable rates yield `estimated_cost = NULL` with `unavailable_tariff`. Reprocessing reconciles metrics idempotently while preserving human workflow states (`Acknowledged`, `Assigned`, `Resolved`).
 - **Energy Insights**: Evaluates `PEAK_LOAD_SHIFT` (`tariff_arbitrage_only`), `LOW_POWER_FACTOR` (`not_quantifiable` / `unquantified_telemetry`), `OFF_PEAK_BASELOAD_PATTERN`, and `THERMAL_CORRELATED_LOAD` (Pearson `r` with zero-variance guard and interval-level mixed-tariff summation across positive-excess intervals) once `>= 96` readings and `>= 7` distinct facility-local days exist. `payback_months` remains `NULL`.
 - **Advisory Lock DAG**: Meter analytics acquires `pg_advisory_xact_lock(2001, meter)` before reading/updating chunks; insight deduplication and reactivation acquire `pg_advisory_xact_lock(2002, dedupe_key)` **after** `2001` (during analytics runs) and **before** any `energy_insights` `FOR UPDATE` row lock to eliminate deadlocks.
-- **RBAC**: `facility_manager` and `viewer` remain strictly read-only (`403` on `/analytics/process`, anomaly actions, and insight status updates).
+- **RBAC**: Viewers are strictly read-only (`403` on infrastructure, ingestion, analytics processing, anomaly actions, and insight status updates).
 - **Dashboard Summary (`GET /api/v1/analytics/summary`)**: Server-side SQL/Python aggregation across the full selected `time_window` (`24h` | `7d` | `30d` | `custom`), `zone_id`, and `include_simulated` (`false` excludes `simulation`/`simulated` by default). Computes total/average/peak demand across exact interval concurrent totals, prior-period consumption trend, per-zone consumption/baseline deltas, downsampled load profile buckets, 7x24 facility-local heatmap matrix, and dynamic `meter_snapshots` without truncating or mutating `meters.current_kw`.
 
 ## Real-World Public Dataset Importer (`app.cli.import_dataset`)

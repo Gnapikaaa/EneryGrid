@@ -211,6 +211,46 @@ def test_migration_0003_populated_legacy_preservation_and_roundtrip(
         command.upgrade(cfg, "head")
     finally:
         command.upgrade(cfg, "head")
+
+
+def test_migration_0004_preserves_users_and_maps_legacy_roles_to_viewer(
+    db_engine: Engine,
+    test_database_url: str,
+) -> None:
+    cfg = _alembic_config(test_database_url)
+    session_factory = build_session_factory(db_engine)
+    command.downgrade(cfg, "0003_phase2e_analytics")
+    role_ids = {role: uuid.uuid4() for role in ("admin", "viewer", "facility_manager", "utility_engineer")}
+    try:
+        with session_factory() as session:
+            for role, user_id in role_ids.items():
+                session.execute(
+                    text(
+                        "INSERT INTO users (id, email, full_name, password_hash, role) "
+                        "VALUES (:id, :email, :name, :hash, :role)"
+                    ),
+                    {
+                        "id": user_id,
+                        "email": f"{role}@migration-test.example",
+                        "name": role,
+                        "hash": "test-hash-not-used-for-login",
+                        "role": role,
+                    },
+                )
+            session.commit()
+
+        command.upgrade(cfg, "head")
+        with session_factory() as session:
+            persisted = dict(
+                session.execute(text("SELECT email, role FROM users")).all()
+            )
+        assert len(persisted) == 4
+        assert persisted["admin@migration-test.example"] == "admin"
+        assert persisted["viewer@migration-test.example"] == "viewer"
+        assert persisted["facility_manager@migration-test.example"] == "viewer"
+        assert persisted["utility_engineer@migration-test.example"] == "viewer"
+    finally:
+        command.upgrade(cfg, "head")
         with session_factory() as s:
             s.execute(
                 text(

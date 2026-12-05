@@ -146,14 +146,14 @@ def test_telemetry_rbac_and_unauthenticated_access(
         test_settings,
         email="tel.manager@energygrid.example",
         full_name="Telemetry Manager",
-        role=UserRole.FACILITY_MANAGER,
+        role=UserRole.VIEWER,
     )
     _engineer, engineer_token = _create_user_with_token(
         db_session,
         test_settings,
         email="tel.engineer@energygrid.example",
         full_name="Telemetry Engineer",
-        role=UserRole.UTILITY_ENGINEER,
+        role=UserRole.ADMIN,
     )
     viewer, viewer_token = _create_user_with_token(
         db_session,
@@ -193,7 +193,7 @@ def test_telemetry_rbac_and_unauthenticated_access(
             == 401
         )
 
-        # facility_manager and viewer are read-only
+        # Viewers are read-only.
         for ro_token in (manager_token, viewer_token):
             headers = {"Authorization": f"Bearer {ro_token}"}
             assert client.get("/api/v1/telemetry/readings", headers=headers).status_code == 200
@@ -220,7 +220,7 @@ def test_telemetry_rbac_and_unauthenticated_access(
                 == 403
             )
 
-        # utility_engineer and admin have ingestion access
+        # Admins have ingestion access.
         eng_headers = {"Authorization": f"Bearer {engineer_token}"}
         assert (
             client.post(
@@ -298,7 +298,7 @@ def test_single_ingestion_validation_energy_tolerance_overload_and_meter_unchang
         test_settings,
         email="single.eng@energygrid.example",
         full_name="Single Engineer",
-        role=UserRole.UTILITY_ENGINEER,
+        role=UserRole.ADMIN,
     )
     headers = {"Authorization": f"Bearer {engineer_token}"}
 
@@ -686,7 +686,7 @@ def test_csv_upload_partial_atomic_malformed_and_size_row_limits(
         test_settings,
         email="csv.eng@energygrid.example",
         full_name="CSV Engineer",
-        role=UserRole.UTILITY_ENGINEER,
+        role=UserRole.ADMIN,
     )
     headers = {"Authorization": f"Bearer {engineer_token}"}
 

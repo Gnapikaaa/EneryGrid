@@ -298,7 +298,7 @@ def test_anomaly_column_scoped_set_null_and_workflow_logs(db_session: Session) -
         email="engineer@energygrid.local",
         full_name="Aarav Mehta",
         password_hash="argon2id$stubhash",
-        role=UserRole.UTILITY_ENGINEER.value,
+        role=UserRole.ADMIN.value,
     )
     db_session.add(user)
     db_session.flush()
@@ -355,7 +355,7 @@ def test_anomaly_column_scoped_set_null_and_workflow_logs(db_session: Session) -
         email="engineer@energygrid.local",
         full_name="Aarav Mehta",
         password_hash="argon2id$stubhash",
-        role=UserRole.UTILITY_ENGINEER.value,
+        role=UserRole.ADMIN.value,
     )
     db_session.add(user)
     db_session.flush()

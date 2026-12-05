@@ -442,7 +442,7 @@ export const AnomalyTable: React.FC<AnomalyTableProps> = ({
               >
                 <option value="">Unassigned (Investigating)</option>
                 {users
-                  .filter((u) => u.is_active && (u.role === 'admin' || u.role === 'utility_engineer'))
+                  .filter((u) => u.is_active && u.role === 'admin')
                   .map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.full_name} ({u.role})

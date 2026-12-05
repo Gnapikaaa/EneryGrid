@@ -1,0 +1,81 @@
+name: Bootstrap initial Admin account (once)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Select BOOTSTRAP_ADMIN to create the initial Admin via CLI using GitHub secrets
+        required: true
+        type: choice
+        options:
+          - "NO"
+          - BOOTSTRAP_ADMIN
+        default: "NO"
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap-admin:
+    if: github.ref == 'refs/heads/ai-studio-latest' && inputs.confirmation == 'BOOTSTRAP_ADMIN'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+      ENERGYGRID_ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+      ENERGYGRID_ADMIN_FULL_NAME: ${{ secrets.ADMIN_FULL_NAME }}
+      ENERGYGRID_ADMIN_PASSWORD: ${{ secrets.ADMIN_INITIAL_PASSWORD }}
+
+    steps:
+      - name: Check out deployment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Verify production revision 0004 and create initial Admin via CLI
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          from app.core.config import normalize_postgres_url
+
+          db_url = os.environ.get("DATABASE_URL", "").strip()
+          if not db_url:
+              raise SystemExit("MIGRATION_DATABASE_URL secret is not configured.")
+          engine = create_engine(normalize_postgres_url(db_url))
+          with engine.connect() as connection:
+              revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+          engine.dispose()
+          if revision != "0004_two_role_access":
+              raise SystemExit(f"Expected revision 0004_two_role_access before Admin bootstrap, found {revision}")
+          print("Verified production database is at 0004_two_role_access.")
+          PY
+
+          python -m app.cli.create_admin --from-env
+
+      - name: Verify initial Admin authentication against database
+        run: |
+          python - <<'PY'
+          import os
+          from app.core.constants import UserRole
+          from app.core.database import get_session_factory
+          from app.services.auth import authenticate_user
+
+          email = os.environ["ENERGYGRID_ADMIN_EMAIL"].strip()
+          password = os.environ["ENERGYGRID_ADMIN_PASSWORD"]
+          with get_session_factory()() as db:
+              user = authenticate_user(db, email=email, password=password)
+              if user.role != UserRole.ADMIN.value or not user.is_active:
+                  raise SystemExit("Bootstrapped user is not an active Admin.")
+          print("Verified initial Admin authentication succeeds.")
+          PY

@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_analytics_operator
+from app.api.deps import get_current_user, require_admin
 from app.api.v1.errors import raise_http_from_service_error
 from app.core.constants import InsightCategory, InsightPriority, InsightStatus
 from app.core.database import get_db
@@ -118,12 +118,12 @@ def get_insight_history_endpoint(
     "/{insight_id}",
     response_model=InsightDetailResponse,
     status_code=status.HTTP_200_OK,
-    summary="Update insight status with deduplication reactivation conflict guard (admin or utility_engineer)",
+    summary="Update insight status with deduplication reactivation conflict guard (admin only)",
 )
 def update_insight_status_endpoint(
     insight_id: uuid.UUID,
     payload: InsightStatusUpdateRequest,
-    current_actor: User = Depends(require_analytics_operator),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> InsightDetailResponse:
     try:

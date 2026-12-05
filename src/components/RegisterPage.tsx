@@ -111,7 +111,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigateToLogin })
       <div className="space-y-6">
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-4">
-            <h2 className="text-xl font-bold tracking-tight text-white">Create an account</h2>
+            <h2 className="text-xl font-bold tracking-tight text-white">Create a Viewer account</h2>
             <button
               type="button"
               onClick={() => {
@@ -124,7 +124,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigateToLogin })
             </button>
           </div>
           <p className="text-xs sm:text-sm text-slate-400">
-            Register an EnergyGrid operator account to monitor facility consumption and anomalies.
+            Create a read-only Viewer account to monitor facility consumption and reports. Admin access is restricted to existing administrators or the secure first-admin bootstrap.
           </p>
         </div>
 

@@ -49,8 +49,6 @@ class Environment(str, Enum):
 
 class UserRole(str, Enum):
     ADMIN = "admin"
-    FACILITY_MANAGER = "facility_manager"
-    UTILITY_ENGINEER = "utility_engineer"
     VIEWER = "viewer"
 
 

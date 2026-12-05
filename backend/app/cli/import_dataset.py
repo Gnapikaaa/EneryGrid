@@ -48,9 +48,9 @@ def _resolve_import_actor(db: Session, actor_email: str | None) -> User:
         user = db.scalar(select(User).where(User.email == actor_email.strip().lower()))
         if user is None or not user.is_active:
             raise ValueError(f"Active operator account '{actor_email}' was not found.")
-        if user.role not in (UserRole.ADMIN.value, UserRole.UTILITY_ENGINEER.value):
+        if user.role != UserRole.ADMIN.value:
             raise ValueError(
-                f"Account '{actor_email}' has role '{user.role}'; admin or utility_engineer is required."
+                f"Account '{actor_email}' has role '{user.role}'; admin is required."
             )
         return user
 
@@ -58,14 +58,14 @@ def _resolve_import_actor(db: Session, actor_email: str | None) -> User:
         select(User)
         .where(
             User.is_active.is_(True),
-            User.role.in_([UserRole.ADMIN.value, UserRole.UTILITY_ENGINEER.value]),
+            User.role == UserRole.ADMIN.value,
         )
         .order_by(User.created_at.asc())
         .limit(1)
     )
     if actor is None:
         raise ValueError(
-            "No active admin or utility_engineer account exists in PostgreSQL. "
+            "No active admin account exists in PostgreSQL. "
             "Run 'python -m app.cli.create_admin' before importing telemetry."
         )
     return actor

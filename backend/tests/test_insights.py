@@ -240,14 +240,14 @@ def test_db_insight_reactivation_conflict_and_rbac(db_session: Session) -> None:
         email="eng_ins@energygrid.test",
         full_name="Engineer",
         password_hash="hash",
-        role=UserRole.UTILITY_ENGINEER.value,
+        role=UserRole.ADMIN.value,
         is_active=True,
     )
     fm = User(
         email="fm_ins@energygrid.test",
         full_name="FM",
         password_hash="hash",
-        role=UserRole.FACILITY_MANAGER.value,
+        role=UserRole.VIEWER.value,
         is_active=True,
     )
     fac = Facility(

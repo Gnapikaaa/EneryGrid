@@ -6,16 +6,36 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_admin
 from app.core.database import get_db
 from app.models.user import User
-from app.schemas.auth import UserAdminUpdateRequest, UserResponse
+from app.schemas.auth import AdminUserCreateRequest, UserAdminUpdateRequest, UserResponse
 from app.services.auth import (
+    DuplicateEmailError,
     SelfModificationForbiddenError,
     UserNotFoundError,
     get_user_by_id,
     list_users,
+    create_user_by_admin,
     update_user_by_admin,
 )
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+
+@router.post(
+    "",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create an Admin or Viewer account (admin only)",
+)
+def create_user(
+    payload: AdminUserCreateRequest,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> UserResponse:
+    try:
+        user = create_user_by_admin(db, payload)
+    except DuplicateEmailError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return UserResponse.model_validate(user)
 
 
 @router.get(

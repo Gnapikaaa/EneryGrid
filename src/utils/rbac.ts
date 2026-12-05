@@ -1,15 +1,15 @@
 import { UserRole } from '../types/auth';
 
 export function canOperateAnalytics(role: UserRole | string): boolean {
-  return role === 'admin' || role === 'utility_engineer';
+  return role === 'admin';
 }
 
 export function canUpdateMeters(role: UserRole | string): boolean {
-  return role === 'admin' || role === 'utility_engineer';
+  return role === 'admin';
 }
 
 export function canIngestTelemetry(role: UserRole | string): boolean {
-  return role === 'admin' || role === 'utility_engineer';
+  return role === 'admin';
 }
 
 export function canManageInfrastructure(role: UserRole | string): boolean {
@@ -17,7 +17,7 @@ export function canManageInfrastructure(role: UserRole | string): boolean {
 }
 
 export function isReadOnlyRole(role: UserRole | string): boolean {
-  return role === 'facility_manager' || role === 'viewer';
+  return role === 'viewer';
 }
 
 export function formatRoleLabel(role: string): string {

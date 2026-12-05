@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin, require_meter_updater
+from app.api.deps import get_current_user, require_admin
 from app.api.v1.errors import raise_http_from_service_error
 from app.core.constants import HealthStatus
 from app.core.database import get_db
@@ -107,12 +107,12 @@ def get_meter_endpoint(
     "/{meter_id}",
     response_model=MeterResponse,
     status_code=status.HTTP_200_OK,
-    summary="Update meter details (admin or utility_engineer)",
+    summary="Update meter details (admin only)",
 )
 def update_meter_endpoint(
     meter_id: uuid.UUID,
     payload: MeterUpdate,
-    current_actor: User = Depends(require_meter_updater),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> MeterResponse:
     try:

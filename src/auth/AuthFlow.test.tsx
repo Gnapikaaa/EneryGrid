@@ -145,8 +145,8 @@ describe('EnergyGrid authentication flow', () => {
 
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
-    expect(screen.getByRole('heading', { name: 'Create an account' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create Viewer account' })[0]);
+    expect(screen.getByRole('heading', { name: 'Create a Viewer account' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/register');
 
     // Navigate back and forth cleanly
@@ -154,7 +154,7 @@ describe('EnergyGrid authentication flow', () => {
     expect(screen.getByRole('heading', { name: 'Sign in to EnergyGrid' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/login');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create Viewer account' })[0]);
 
     // Client-side validation catches blank/invalid inputs matching RegisterRequest
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
@@ -249,7 +249,7 @@ describe('EnergyGrid authentication flow', () => {
     });
 
     // Switch to registration to test 409 duplicate email and 422 backend validation
-    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create Viewer account' })[0]);
 
     fireEvent.change(screen.getByLabelText('Full Name'), {
       target: { value: 'Aarav Kulkarni' },
@@ -301,12 +301,12 @@ describe('EnergyGrid authentication flow', () => {
   it('supports direct navigation to /login, /register, and /register/', () => {
     window.history.replaceState(null, '', '/register');
     const firstRender = render(<App />);
-    expect(screen.getByRole('heading', { name: 'Create an account' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Create a Viewer account' })).toBeInTheDocument();
     firstRender.unmount();
 
     window.history.replaceState(null, '', '/register/');
     const secondRender = render(<App />);
-    expect(screen.getByRole('heading', { name: 'Create an account' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Create a Viewer account' })).toBeInTheDocument();
     secondRender.unmount();
 
     window.history.replaceState(null, '', '/login');

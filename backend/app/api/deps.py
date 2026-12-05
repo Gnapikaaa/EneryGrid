@@ -79,18 +79,4 @@ def require_roles(*allowed_roles: UserRole) -> Callable[[User], User]:
 
 
 require_admin = require_roles(UserRole.ADMIN)
-require_meter_updater = require_roles(
-    UserRole.ADMIN,
-    UserRole.UTILITY_ENGINEER,
-)
-require_analytics_operator = require_meter_updater
-require_facility_manager_or_admin = require_roles(
-    UserRole.ADMIN,
-    UserRole.FACILITY_MANAGER,
-)
-require_engineer_or_above = require_roles(
-    UserRole.ADMIN,
-    UserRole.FACILITY_MANAGER,
-    UserRole.UTILITY_ENGINEER,
-)
 

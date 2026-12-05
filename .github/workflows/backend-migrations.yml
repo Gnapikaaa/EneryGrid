@@ -2,15 +2,11 @@ name: Backend migration verification
 
 on:
   pull_request:
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend-migrations.yml"
+    branches:
+      - ai-studio-latest
   push:
     branches:
       - ai-studio-latest
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend-migrations.yml"
   workflow_dispatch:
 
 permissions:
@@ -111,7 +107,7 @@ jobs:
           inspector = inspect(engine)
           tables = set(inspector.get_table_names())
           missing_tables = expected_tables - tables
-          if revision != "0003_phase2e_analytics":
+          if revision != "0004_two_role_access":
               raise SystemExit(f"Unexpected Alembic revision: {revision}")
           if missing_tables:
               raise SystemExit(f"Missing migrated tables: {sorted(missing_tables)}")
@@ -159,3 +155,27 @@ jobs:
 
       - name: Run complete backend test suite
         run: python -m pytest -q
+
+  frontend-verification:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run TypeScript lint check
+        run: npm run lint
+
+      - name: Run frontend test suite
+        run: npm test
+
+      - name: Run production frontend build
+        run: npm run build

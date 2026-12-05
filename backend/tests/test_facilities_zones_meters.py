@@ -173,7 +173,7 @@ def test_unauthenticated_requests_rejected_on_all_crud_endpoints(
             assert response.status_code == 401, f"Expected 401 for {method} {path}"
 
 
-def test_rbac_matrix_facility_manager_strictly_readonly_and_engineer_meter_update_only(
+def test_rbac_matrix_admin_full_infrastructure_access_and_viewer_readonly(
     test_settings: Settings, db_session: Session
 ) -> None:
     admin, admin_token = _create_user_with_token(
@@ -188,14 +188,14 @@ def test_rbac_matrix_facility_manager_strictly_readonly_and_engineer_meter_updat
         test_settings,
         email="manager@energygrid.example",
         full_name="Facility Manager",
-        role=UserRole.FACILITY_MANAGER,
+        role=UserRole.VIEWER,
     )
     engineer, engineer_token = _create_user_with_token(
         db_session,
         test_settings,
         email="engineer@energygrid.example",
         full_name="Utility Engineer",
-        role=UserRole.UTILITY_ENGINEER,
+        role=UserRole.ADMIN,
     )
     viewer, viewer_token = _create_user_with_token(
         db_session,
@@ -237,7 +237,7 @@ def test_rbac_matrix_facility_manager_strictly_readonly_and_engineer_meter_updat
             assert client.get("/api/v1/meters", headers=headers).status_code == 200
             assert client.get(f"/api/v1/meters/{meter_id}", headers=headers).status_code == 200
 
-        # facility_manager and viewer are strictly read-only on HTTP endpoints
+        # Viewers are strictly read-only on HTTP endpoints.
         for ro_token in (manager_token, viewer_token):
             headers = {"Authorization": f"Bearer {ro_token}"}
             assert (
@@ -303,7 +303,7 @@ def test_rbac_matrix_facility_manager_strictly_readonly_and_engineer_meter_updat
             )
             assert client.delete(f"/api/v1/meters/{meter_id}", headers=headers).status_code == 403
 
-        # utility_engineer can PATCH meters only; all other mutations forbidden
+        # Admin can update meters in addition to managing the infrastructure.
         eng_headers = {"Authorization": f"Bearer {engineer_token}"}
         eng_patch_meter = client.patch(
             f"/api/v1/meters/{meter_id}",
@@ -314,23 +314,7 @@ def test_rbac_matrix_facility_manager_strictly_readonly_and_engineer_meter_updat
         assert eng_patch_meter.json()["status"] == "Warning"
         assert eng_patch_meter.json()["current_kw"] == "312.40"
 
-        for method, path, body in (
-            ("POST", "/api/v1/facilities", _facility_payload(facility_id="plant-eng", code="ENG-01")),
-            ("PATCH", f"/api/v1/facilities/{fac_id}", {"name": "Blocked"}),
-            ("POST", f"/api/v1/facilities/{fac_id}/deactivate", None),
-            ("DELETE", f"/api/v1/facilities/{fac_id}", None),
-            ("POST", "/api/v1/zones", _zone_payload(fac_id, slug="eng-zone", primary_meter_code="M-E")),
-            ("PATCH", f"/api/v1/zones/{zone_id}", {"name": "Blocked"}),
-            ("POST", f"/api/v1/zones/{zone_id}/deactivate", None),
-            ("DELETE", f"/api/v1/zones/{zone_id}", None),
-            ("POST", "/api/v1/meters", _meter_payload(fac_id, zone_id, meter_code="MTR-ENG-NEW")),
-            ("POST", f"/api/v1/meters/{meter_id}/deactivate", None),
-            ("DELETE", f"/api/v1/meters/{meter_id}", None),
-        ):
-            resp = client.request(method, path, headers=eng_headers, json=body)
-            assert resp.status_code == 403, f"Expected 403 for utility_engineer {method} {path}"
-
-    # Verify service-layer dual authorization directly (bypassing FastAPI routes)
+    # Verify service-layer authorization directly (bypassing FastAPI routes).
     zone_uuid = uuid.UUID(zone_id)
     meter_uuid = uuid.UUID(meter_id)
     for forbidden_actor in (manager, viewer):

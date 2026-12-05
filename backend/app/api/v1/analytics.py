@@ -4,7 +4,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_analytics_operator
+from app.api.deps import get_current_user, require_admin
 from app.api.v1.errors import raise_http_from_service_error
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
@@ -68,11 +68,11 @@ def get_analytics_summary_endpoint(
     "/process",
     response_model=AnalyticsProcessSummary,
     status_code=status.HTTP_200_OK,
-    summary="Synchronously process bounded batches of baselines, anomalies, and energy insights (admin or utility_engineer)",
+    summary="Synchronously process bounded batches of baselines, anomalies, and energy insights (admin only)",
 )
 def process_analytics_endpoint(
     payload: AnalyticsProcessRequest,
-    current_actor: User = Depends(require_analytics_operator),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> AnalyticsProcessSummary:

@@ -16,6 +16,7 @@ import {
   Settings2,
   SlidersHorizontal,
   UserCheck,
+  Users,
   X,
   Zap,
 } from 'lucide-react';
@@ -91,8 +92,9 @@ import { MeterRegistry } from './MeterRegistry';
 import { SegmentedControl } from './SegmentedControl';
 import { TelemetryIngestModal } from './TelemetryIngestModal';
 import { ZoneBreakdown } from './ZoneBreakdown';
+import { UserManagement } from './UserManagement';
 
-type NavSection = 'overview' | 'patterns' | 'anomalies' | 'insights' | 'meters';
+type NavSection = 'overview' | 'patterns' | 'anomalies' | 'insights' | 'meters' | 'users';
 
 interface DashboardProps {
   user: AuthUser;
@@ -679,6 +681,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       label: 'Meters & Equipment',
       icon: <Cpu className="w-4 h-4" aria-hidden="true" />,
     },
+    ...(userCanManageInfra
+      ? [{ id: 'users' as const, label: 'User Access', icon: <Users className="w-4 h-4" aria-hidden="true" /> }]
+      : []),
   ];
 
   const scopeLabel = selectedZone?.name;
@@ -827,8 +832,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           <div className="p-4 border-t border-slate-100 text-xs text-slate-500">
             <div className="font-medium text-slate-700 mb-1">Read-Only Monitoring</div>
             <p className="leading-relaxed">
-              Signed in as {formatRoleLabel(user.role)}. Operational mutations require Utility
-              Engineer or Admin privileges.
+              Signed in as {formatRoleLabel(user.role)}. Viewers have read-only dashboard access; administrative changes require Admin privileges.
             </p>
           </div>
         )}
@@ -1311,6 +1315,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                   />
                 </>
               )}
+              {activeNav === 'users' && userCanManageInfra && <UserManagement currentUser={user} />}
             </>
           )}
         </main>

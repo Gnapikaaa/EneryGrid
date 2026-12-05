@@ -4,7 +4,7 @@ import uuid
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_meter_updater
+from app.api.deps import get_current_user, require_admin
 from app.api.v1.errors import raise_http_from_service_error
 from app.core.config import Settings, get_settings
 from app.core.constants import QualityFlag, TelemetrySource
@@ -43,11 +43,11 @@ _HANDLED_SERVICE_ERRORS = (
     "/readings",
     response_model=TelemetryReadingResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Ingest a single telemetry reading for an active meter (admin or utility_engineer)",
+    summary="Ingest a single telemetry reading for an active meter (admin only)",
 )
 def ingest_single_reading_endpoint(
     payload: TelemetryReadingCreate,
-    current_actor: User = Depends(require_meter_updater),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TelemetryReadingResponse:
@@ -70,7 +70,7 @@ def ingest_single_reading_endpoint(
 )
 def ingest_bulk_readings_endpoint(
     payload: TelemetryBulkIngestRequest,
-    current_actor: User = Depends(require_meter_updater),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TelemetryIngestionSummary:
@@ -94,7 +94,7 @@ def ingest_bulk_readings_endpoint(
 async def upload_telemetry_csv_endpoint(
     file: UploadFile = File(...),
     atomic: bool = Query(default=False),
-    current_actor: User = Depends(require_meter_updater),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TelemetryIngestionSummary:

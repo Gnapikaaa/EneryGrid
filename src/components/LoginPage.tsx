@@ -128,11 +128,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               }}
               className="text-xs font-medium text-sky-400 hover:text-sky-300 hover:underline whitespace-nowrap shrink-0"
             >
-              Create account
+              Create Viewer account
             </button>
           </div>
           <p className="text-xs sm:text-sm text-slate-400">
-            Enter your credentials to access facility telemetry and anomaly workflows.
+            Sign in to view your EnergyGrid dashboard. Admin accounts are provisioned securely by an existing Admin or the first-Admin bootstrap.
           </p>
         </div>
 
@@ -270,7 +270,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         </form>
 
         <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-          <span>New engineer or facility operator?</span>
+          <span>Need read-only access?</span>
           <button
             type="button"
             onClick={() => {
@@ -279,7 +279,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             }}
             className="font-semibold text-sky-400 hover:text-sky-300 hover:underline whitespace-nowrap"
           >
-            Create an account
+            Create Viewer account
           </button>
         </div>
       </div>

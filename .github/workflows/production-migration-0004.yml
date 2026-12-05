@@ -1,0 +1,144 @@
+name: Production migration 0004 (two-role access)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Select MIGRATE_0004 only after creating a Neon backup branch/snapshot
+        required: true
+        type: choice
+        options:
+          - "NO"
+          - MIGRATE_0004
+        default: "NO"
+
+permissions:
+  contents: read
+
+jobs:
+  migrate-0004:
+    if: github.ref == 'refs/heads/ai-studio-latest' && inputs.confirmation == 'MIGRATE_0004'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+
+    steps:
+      - name: Check out deployment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Verify direct Neon target and revision 0003 preconditions
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          from sqlalchemy import create_engine, text
+          from sqlalchemy.engine import make_url
+          from app.core.config import normalize_postgres_url
+
+          raw_url = os.environ.get("MIGRATION_DATABASE_URL", "").strip()
+          if not raw_url:
+              raise SystemExit("MIGRATION_DATABASE_URL secret is not configured.")
+
+          url = make_url(raw_url)
+          expected_host = "ep-cold-mode-bi06r52n.c-5.ap-southeast-1.aws.neon.tech"
+          if url.host != expected_host or "pooler" in (url.host or ""):
+              raise SystemExit("Migration URL is not the expected direct Neon endpoint.")
+          if url.database != "neondb" or url.query.get("sslmode") != "require":
+              raise SystemExit("Migration URL does not target the expected TLS database.")
+
+          engine = create_engine(normalize_postgres_url(raw_url))
+          with engine.connect() as connection:
+              database_name = connection.execute(text("SELECT current_database()")).scalar_one()
+              revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+              role_counts = dict(
+                  connection.execute(text("SELECT role, count(*) FROM users GROUP BY role")).all()
+              )
+              total_users = connection.execute(text("SELECT count(*) FROM users")).scalar_one()
+
+          if database_name != "neondb":
+              raise SystemExit(f"Unexpected database: {database_name}")
+          if revision != "0003_phase2e_analytics":
+              raise SystemExit(
+                  f"Precondition failed: expected revision 0003_phase2e_analytics, found {revision}"
+              )
+
+          snapshot = {
+              "total_users": int(total_users),
+              "admin_count": int(role_counts.get("admin", 0)),
+              "viewer_count": int(role_counts.get("viewer", 0)),
+              "legacy_count": int(
+                  role_counts.get("facility_manager", 0) + role_counts.get("utility_engineer", 0)
+              ),
+          }
+          Path("/tmp/pre_0004_counts.json").write_text(json.dumps(snapshot), encoding="utf-8")
+          print("Verified direct Neon target at 0003_phase2e_analytics:", snapshot)
+          engine.dispose()
+          PY
+
+      - name: Apply Alembic migration 0004
+        run: |
+          set +e
+          python -m alembic --raiseerr upgrade head > /tmp/alembic-0004.log 2>&1
+          status=$?
+          sed -E 's#(postgres(?:ql)?(?:\+psycopg)?://[^:/[:space:]]+:)[^@[:space:]]+@#\1[REDACTED]@#g' /tmp/alembic-0004.log
+          exit "$status"
+
+      - name: Verify revision 0004 and user preservation
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          from sqlalchemy import create_engine, text
+          from app.core.config import normalize_postgres_url
+
+          pre = json.loads(Path("/tmp/pre_0004_counts.json").read_text(encoding="utf-8"))
+          engine = create_engine(normalize_postgres_url(os.environ["MIGRATION_DATABASE_URL"]))
+          with engine.connect() as connection:
+              revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+              role_counts = dict(
+                  connection.execute(text("SELECT role, count(*) FROM users GROUP BY role")).all()
+              )
+              total_users = int(connection.execute(text("SELECT count(*) FROM users")).scalar_one())
+              constraint_def = connection.execute(
+                  text(
+                      "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                      "WHERE conname = 'ck_users_valid_role'"
+                  )
+              ).scalar_one()
+
+          if revision != "0004_two_role_access":
+              raise SystemExit(f"Unexpected Alembic revision after upgrade: {revision}")
+          if total_users != pre["total_users"]:
+              raise SystemExit(f"User count mismatch: before={pre['total_users']} after={total_users}")
+          if int(role_counts.get("admin", 0)) != pre["admin_count"]:
+              raise SystemExit("Admin user count changed unexpectedly.")
+          if role_counts.get("facility_manager", 0) or role_counts.get("utility_engineer", 0):
+              raise SystemExit(f"Legacy roles remain after migration: {role_counts}")
+          if int(role_counts.get("viewer", 0)) != pre["viewer_count"] + pre["legacy_count"]:
+              raise SystemExit("Legacy roles were not mapped cleanly to viewer.")
+          if "facility_manager" in constraint_def or "utility_engineer" in constraint_def:
+              raise SystemExit(f"Unexpected check constraint definition: {constraint_def}")
+
+          print(
+              "Verified revision 0004_two_role_access, constraint, and user preservation:",
+              {"total_users": total_users, "roles": {k: int(v) for k, v in role_counts.items()}},
+          )
+          engine.dispose()
+          PY

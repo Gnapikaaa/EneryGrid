@@ -1,6 +1,6 @@
-export type KnownUserRole = 'admin' | 'facility_manager' | 'utility_engineer' | 'viewer';
+export type KnownUserRole = 'admin' | 'viewer';
 
-export type UserRole = KnownUserRole | (string & {});
+export type UserRole = KnownUserRole;
 
 export interface AuthUser {
   id: string;

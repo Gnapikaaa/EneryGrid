@@ -21,7 +21,7 @@ const ENGINEER_USER: AuthUser = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'engineer@energygrid.local',
   full_name: 'Plant Utility Engineer',
-  role: 'utility_engineer',
+  role: 'admin',
   is_active: true,
   created_at: '2026-11-20T00:00:00Z',
 };

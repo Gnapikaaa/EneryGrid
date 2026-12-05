@@ -3,17 +3,10 @@ from app.models.user import User
 from app.services.exceptions import PermissionDeniedError
 
 ALL_AUTHENTICATED_ROLES: frozenset[UserRole] = frozenset(
-    {
-        UserRole.ADMIN,
-        UserRole.FACILITY_MANAGER,
-        UserRole.UTILITY_ENGINEER,
-        UserRole.VIEWER,
-    }
+    {UserRole.ADMIN, UserRole.VIEWER}
 )
 ADMIN_ONLY_ROLES: frozenset[UserRole] = frozenset({UserRole.ADMIN})
-METER_UPDATE_ROLES: frozenset[UserRole] = frozenset(
-    {UserRole.ADMIN, UserRole.UTILITY_ENGINEER}
-)
+METER_UPDATE_ROLES: frozenset[UserRole] = ADMIN_ONLY_ROLES
 ANALYTICS_OPERATIONS_ROLES: frozenset[UserRole] = METER_UPDATE_ROLES
 
 

@@ -258,21 +258,21 @@ def test_db_anomaly_workflow_transitions_audit_logs_and_permissions(
         email="eng@energygrid.test",
         full_name="Utility Engineer",
         password_hash="hash",
-        role=UserRole.UTILITY_ENGINEER.value,
+        role=UserRole.ADMIN.value,
         is_active=True,
     )
     fm = User(
         email="fm@energygrid.test",
         full_name="Facility Manager",
         password_hash="hash",
-        role=UserRole.FACILITY_MANAGER.value,
+        role=UserRole.VIEWER.value,
         is_active=True,
     )
     inactive_user = User(
         email="inactive@energygrid.test",
         full_name="Inactive User",
         password_hash="hash",
-        role=UserRole.UTILITY_ENGINEER.value,
+        role=UserRole.ADMIN.value,
         is_active=False,
     )
     db_session.add_all([eng, fm, inactive_user])

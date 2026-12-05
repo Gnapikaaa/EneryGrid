@@ -137,6 +137,51 @@ def test_register_creates_viewer_omits_password_hash_and_blocks_privileged_roles
     assert persisted.role == UserRole.VIEWER.value
 
 
+def test_only_admin_can_create_admin_or_viewer_accounts(test_settings: Settings, db_session: Session) -> None:
+    admin = create_initial_admin(
+        db_session,
+        email="account-admin@energygrid.example",
+        full_name="Account Admin",
+        password="SecureAdminPassword#123",
+    )
+    admin_token, _ = create_access_token(user_id=admin.id, role=UserRole.ADMIN, settings=test_settings)
+    viewer = User(
+        email="account-viewer@energygrid.example",
+        full_name="Account Viewer",
+        password_hash=hash_password("SecureViewerPassword#123"),
+        role=UserRole.VIEWER.value,
+        is_active=True,
+    )
+    db_session.add(viewer)
+    db_session.commit()
+    viewer_token, _ = create_access_token(user_id=viewer.id, role=UserRole.VIEWER, settings=test_settings)
+    payload = {
+        "email": "new-admin@energygrid.example",
+        "full_name": "New Admin",
+        "password": "SecureNewPassword#123",
+        "role": "admin",
+    }
+
+    with _build_test_client(test_settings, db_session) as client:
+        denied = client.post("/api/v1/users", headers={"Authorization": f"Bearer {viewer_token}"}, json=payload)
+        assert denied.status_code == 403
+        created = client.post("/api/v1/users", headers={"Authorization": f"Bearer {admin_token}"}, json=payload)
+        assert created.status_code == 201
+        assert created.json()["role"] == "admin"
+        assert "password_hash" not in created.json()
+        viewer_created = client.post(
+            "/api/v1/users",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={
+                "email": "new-viewer@energygrid.example",
+                "full_name": "New Viewer",
+                "password": "SecureViewerPassword#123",
+            },
+        )
+        assert viewer_created.status_code == 201
+        assert viewer_created.json()["role"] == "viewer"
+
+
 def test_duplicate_email_registration_rejected(
     test_settings: Settings, db_session: Session
 ) -> None:
@@ -411,19 +456,18 @@ def test_role_based_authorization_authoritative_db_roles_and_self_protection(
         assert len(users_payload) == 2
         assert all("password_hash" not in item for item in users_payload)
 
-        # Admin promotes viewer to utility_engineer
+        # Admin can promote a Viewer to Admin.
         promote_resp = client.patch(
             f"/api/v1/users/{viewer_id}",
             headers={"Authorization": f"Bearer {admin_token}"},
-            json={"role": "utility_engineer"},
+            json={"role": "admin"},
         )
         assert promote_resp.status_code == 200
-        assert promote_resp.json()["role"] == "utility_engineer"
+        assert promote_resp.json()["role"] == "admin"
 
-        # Utility engineer still cannot access admin-only /users endpoints
+        # The old Viewer token sees the authoritative upgraded role after refresh.
         assert (
-            client.get("/api/v1/users", headers={"Authorization": f"Bearer {viewer_token}"}).status_code
-            == 403
+            client.get("/api/v1/users", headers={"Authorization": f"Bearer {viewer_token}"}).status_code == 200
         )
 
         # Admin cannot remove their own admin role or deactivate themselves
@@ -508,3 +552,23 @@ def test_initial_admin_cli_uses_getpass_no_password_flag_and_blocks_duplicates(
     )
     assert dup_code == 1
     assert "already exists" in capsys.readouterr().err
+
+
+def test_initial_admin_cli_from_env_mode_does_not_leak_password(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret_pw = "EnvBootstrapAdmin#2026"
+    monkeypatch.setenv("ENERGYGRID_ADMIN_EMAIL", "env.admin@energygrid.example")
+    monkeypatch.setenv("ENERGYGRID_ADMIN_FULL_NAME", "Env Admin")
+    monkeypatch.setenv("ENERGYGRID_ADMIN_PASSWORD", secret_pw)
+
+    code = create_admin_cli.run_create_admin(db=db_session, from_env=True)
+    assert code == 0
+    captured = capsys.readouterr()
+    assert "env.admin@energygrid.example" in captured.out
+    assert secret_pw not in captured.out
+    assert secret_pw not in captured.err
+
+    created = db_session.query(User).filter_by(email="env.admin@energygrid.example").one()
+    assert created.role == UserRole.ADMIN.value
+    assert verify_password(secret_pw, created.password_hash) is True

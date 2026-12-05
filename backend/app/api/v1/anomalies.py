@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_analytics_operator
+from app.api.deps import get_current_user, require_admin
 from app.api.v1.errors import raise_http_from_service_error
 from app.core.constants import AnomalySeverity, AnomalyStatus
 from app.core.database import get_db
@@ -127,12 +127,12 @@ def get_anomaly_history_endpoint(
     "/{anomaly_id}/acknowledge",
     response_model=AnomalyDetailResponse,
     status_code=status.HTTP_200_OK,
-    summary="Acknowledge an Open anomaly (admin or utility_engineer)",
+    summary="Acknowledge an Open anomaly (admin only)",
 )
 def acknowledge_anomaly_endpoint(
     anomaly_id: uuid.UUID,
     payload: AnomalyAcknowledgeRequest,
-    current_actor: User = Depends(require_analytics_operator),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AnomalyDetailResponse:
     try:
@@ -156,12 +156,12 @@ def acknowledge_anomaly_endpoint(
     "/{anomaly_id}/investigate",
     response_model=AnomalyDetailResponse,
     status_code=status.HTTP_200_OK,
-    summary="Assign an Open or Acknowledged anomaly for investigation (admin or utility_engineer)",
+    summary="Assign an Open or Acknowledged anomaly for investigation (admin only)",
 )
 def investigate_anomaly_endpoint(
     anomaly_id: uuid.UUID,
     payload: AnomalyInvestigateRequest,
-    current_actor: User = Depends(require_analytics_operator),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AnomalyDetailResponse:
     try:
@@ -186,12 +186,12 @@ def investigate_anomaly_endpoint(
     "/{anomaly_id}/resolve",
     response_model=AnomalyDetailResponse,
     status_code=status.HTTP_200_OK,
-    summary="Resolve an anomaly with a required resolution note (admin or utility_engineer)",
+    summary="Resolve an anomaly with a required resolution note (admin only)",
 )
 def resolve_anomaly_endpoint(
     anomaly_id: uuid.UUID,
     payload: AnomalyResolveRequest,
-    current_actor: User = Depends(require_analytics_operator),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AnomalyDetailResponse:
     try:
@@ -215,12 +215,12 @@ def resolve_anomaly_endpoint(
     "/{anomaly_id}/reopen",
     response_model=AnomalyDetailResponse,
     status_code=status.HTTP_200_OK,
-    summary="Reopen a Resolved anomaly back to Open status (admin or utility_engineer)",
+    summary="Reopen a Resolved anomaly back to Open status (admin only)",
 )
 def reopen_anomaly_endpoint(
     anomaly_id: uuid.UUID,
     payload: AnomalyReopenRequest,
-    current_actor: User = Depends(require_analytics_operator),
+    current_actor: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AnomalyDetailResponse:
     try:

@@ -138,7 +138,7 @@ def test_analytics_api_rbac_and_http_validation() -> None:
     assert client.get("/api/v1/insights").status_code == 401
 
     sample_id = uuid.uuid4()
-    for role in (UserRole.FACILITY_MANAGER, UserRole.VIEWER):
+    for role in (UserRole.VIEWER, UserRole.VIEWER):
         app.dependency_overrides[get_current_user] = lambda r=role: _dummy_user(r)
         assert client.post("/api/v1/analytics/process", json={}).status_code == 403
         assert (
@@ -170,7 +170,7 @@ def test_analytics_api_rbac_and_http_validation() -> None:
         )
 
     # Utility engineer fails FastAPI 422 on invalid combinations before DB access
-    app.dependency_overrides[get_current_user] = lambda: _dummy_user(UserRole.UTILITY_ENGINEER)
+    app.dependency_overrides[get_current_user] = lambda: _dummy_user(UserRole.ADMIN)
     r1 = client.post(
         "/api/v1/analytics/process",
         json={"retry_exhausted": True, "reprocess": True},
@@ -223,7 +223,7 @@ def _seed_meter_history(
         email=f"eng-{uuid.uuid4().hex[:8]}@energygrid.test",
         full_name="Grid Engineer",
         password_hash="hash",
-        role=UserRole.UTILITY_ENGINEER.value,
+        role=UserRole.ADMIN.value,
         is_active=True,
     )
     fac = Facility(

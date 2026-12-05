@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.constants import UserRole
 from app.core.security import hash_password, verify_dummy_password, verify_password
 from app.models.user import User
-from app.schemas.auth import RegisterRequest, UserAdminUpdateRequest
+from app.schemas.auth import AdminUserCreateRequest, RegisterRequest, UserAdminUpdateRequest
 
 _EMAIL_ADAPTER = TypeAdapter(EmailStr)
 
@@ -68,6 +68,27 @@ def register_viewer_user(db: Session, payload: RegisterRequest) -> User:
     return user
 
 
+def create_user_by_admin(db: Session, payload: AdminUserCreateRequest) -> User:
+    normalized_email = normalize_email(str(payload.email))
+    if get_user_by_email(db, normalized_email) is not None:
+        raise DuplicateEmailError("An account with this email address already exists.")
+    user = User(
+        email=normalized_email,
+        full_name=payload.full_name,
+        password_hash=hash_password(payload.password),
+        role=payload.role.value,
+        is_active=True,
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise DuplicateEmailError("An account with this email address already exists.") from exc
+    db.refresh(user)
+    return user
+
+
 def authenticate_user(db: Session, *, email: str, password: str) -> User:
     user = get_user_by_email(db, email)
     if user is None:
@@ -97,6 +118,15 @@ def create_initial_admin(
 
     if get_user_by_email(db, validated_email) is not None:
         raise DuplicateEmailError(f"A user with email '{validated_email}' already exists.")
+    active_admin_id = db.scalar(
+        select(User.id)
+        .where(User.role == UserRole.ADMIN.value, User.is_active.is_(True))
+        .limit(1)
+    )
+    if active_admin_id is not None:
+        raise ValueError(
+            "An active Admin already exists. Use the Admin User Access screen to create accounts."
+        )
 
     admin = User(
         email=validated_email,
