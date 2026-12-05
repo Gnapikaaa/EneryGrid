@@ -69,16 +69,15 @@ jobs:
       - name: Upgrade clean database through Alembic head
         run: |
           set +e
-          python -m alembic upgrade head > /tmp/alembic-upgrade.log 2>&1
+          python -m alembic --raiseerr upgrade head > /tmp/alembic-upgrade.log 2>&1
           status=$?
           cat /tmp/alembic-upgrade.log
           if [ "$status" -ne 0 ]; then
-            summary=$(tail -n 8 /tmp/alembic-upgrade.log \
+            log_bytes=$(wc -c < /tmp/alembic-upgrade.log)
+            details=$(tail -n 8 /tmp/alembic-upgrade.log \
               | sed -E 's#(postgres(?:ql)?(?:\+psycopg)?://[^:/[:space:]]+:)[^@[:space:]]+@#\1[REDACTED]@#g' \
               | tr '\n' ' ')
-            if [ -z "$summary" ]; then
-              summary="No sanitized error output captured"
-            fi
+            summary="exit=$status log_bytes=$log_bytes $details"
             printf '::error file=.github/workflows/backend-migrations.yml,line=73,title=AlembicFailure::%s\n' "$summary"
             exit "$status"
           fi

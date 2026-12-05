@@ -31,7 +31,7 @@ def upgrade() -> None:
         sa.Column("deactivated_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.create_check_constraint(
-        "ck_facilities_consistent_deactivation_state",
+        op.f("ck_facilities_consistent_deactivation_state"),
         "facilities",
         "(is_active = true AND deactivated_at IS NULL) OR (is_active = false AND deactivated_at IS NOT NULL)",
     )
@@ -51,7 +51,7 @@ def upgrade() -> None:
         sa.Column("deactivated_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.create_check_constraint(
-        "ck_zones_consistent_deactivation_state",
+        op.f("ck_zones_consistent_deactivation_state"),
         "zones",
         "(is_active = true AND deactivated_at IS NULL) OR (is_active = false AND deactivated_at IS NOT NULL)",
     )
@@ -65,13 +65,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_zones_facility_active", table_name="zones")
-    op.drop_constraint("ck_zones_consistent_deactivation_state", "zones", type_="check")
+    op.drop_constraint(op.f("ck_zones_consistent_deactivation_state"), "zones", type_="check")
     op.drop_column("zones", "deactivated_at")
     op.drop_column("zones", "is_active")
 
     op.drop_index("ix_facilities_is_active", table_name="facilities")
     op.drop_constraint(
-        "ck_facilities_consistent_deactivation_state", "facilities", type_="check"
+        op.f("ck_facilities_consistent_deactivation_state"), "facilities", type_="check"
     )
     op.drop_column("facilities", "deactivated_at")
     op.drop_column("facilities", "is_active")
