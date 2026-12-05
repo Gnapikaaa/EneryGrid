@@ -1,0 +1,139 @@
+name: One-time production migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Select MIGRATE only after reviewing the live backup snapshot
+        required: true
+        type: choice
+        options:
+          - NO
+          - MIGRATE
+        default: NO
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/ai-studio-latest' && inputs.confirmation == 'MIGRATE'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+
+    steps:
+      - name: Check out deployment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Verify direct Neon target and clean schema
+        run: |
+          python - <<'PY'
+          import os
+
+          from sqlalchemy import create_engine, text
+          from sqlalchemy.engine import make_url
+
+          url = make_url(os.environ["MIGRATION_DATABASE_URL"])
+          expected_host = "ep-cold-mode-bi06r52n.c-5.ap-southeast-1.aws.neon.tech"
+          if url.host != expected_host or "pooler" in url.host:
+              raise SystemExit("Migration URL is not the expected direct Neon endpoint.")
+          if url.database != "neondb" or url.query.get("sslmode") != "require":
+              raise SystemExit("Migration URL does not target the expected TLS database.")
+
+          engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
+          with engine.connect() as connection:
+              database_name = connection.execute(text("SELECT current_database()")).scalar_one()
+              app_tables = connection.execute(
+                  text(
+                      "SELECT count(*) FROM information_schema.tables "
+                      "WHERE table_type = 'BASE TABLE' "
+                      "AND table_schema NOT IN ('pg_catalog', 'information_schema')"
+                  )
+              ).scalar_one()
+          if database_name != "neondb" or app_tables != 0:
+              raise SystemExit(
+                  "Production precondition failed: expected neondb with no application tables."
+              )
+          print("Verified direct Neon target and empty application schema.")
+          engine.dispose()
+          PY
+
+      - name: Apply Alembic migrations once
+        run: python -m alembic --raiseerr upgrade head
+
+      - name: Verify production revision, tables, and relationships
+        run: |
+          python - <<'PY'
+          import os
+
+          from sqlalchemy import create_engine, inspect, text
+
+          engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
+          expected_tables = {
+              "users",
+              "facilities",
+              "zones",
+              "meters",
+              "telemetry_readings",
+              "anomalies",
+              "anomaly_workflow_logs",
+              "energy_insights",
+              "insight_workflow_logs",
+              "meter_calibration_audits",
+          }
+          expected_relationships = {
+              ("zones", "facilities"),
+              ("meters", "zones"),
+              ("telemetry_readings", "meters"),
+              ("anomalies", "meters"),
+              ("anomalies", "telemetry_readings"),
+              ("anomalies", "users"),
+              ("energy_insights", "meters"),
+          }
+          expected_indexes = {
+              ("telemetry_readings", "ix_telemetry_baseline_pending"),
+              ("anomalies", "uq_anomalies_reading_id"),
+              ("energy_insights", "uq_insights_active_dedupe"),
+          }
+          with engine.connect() as connection:
+              revision = connection.execute(
+                  text("SELECT version_num FROM alembic_version")
+              ).scalar_one()
+          inspector = inspect(engine)
+          tables = set(inspector.get_table_names())
+          relationships = {
+              (table, foreign_key["referred_table"])
+              for table in expected_tables
+              for foreign_key in inspector.get_foreign_keys(table)
+          }
+          indexes = {
+              (table, index["name"])
+              for table in expected_tables
+              for index in inspector.get_indexes(table)
+          }
+          if revision != "0003_phase2e_analytics":
+              raise SystemExit(f"Unexpected Alembic revision: {revision}")
+          if missing := expected_tables - tables:
+              raise SystemExit(f"Missing tables: {sorted(missing)}")
+          if missing := expected_relationships - relationships:
+              raise SystemExit(f"Missing foreign keys: {sorted(missing)}")
+          if missing := expected_indexes - indexes:
+              raise SystemExit(f"Missing indexes: {sorted(missing)}")
+          print(f"Verified revision {revision}, {len(expected_tables)} tables, "
+                f"{len(expected_relationships)} relationships, and {len(expected_indexes)} indexes.")
+          engine.dispose()
+          PY
