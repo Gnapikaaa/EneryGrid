@@ -321,10 +321,10 @@ def test_stage1_cost_and_dedupe_constraints(db_session: Session) -> None:
         waveform=[200.0],
         baseline_waveform=[140.0],
     )
-    db_session.add(bad_anom)
     with pytest.raises(IntegrityError):
-        db_session.flush()
-    db_session.rollback()
+        with db_session.begin_nested():
+            db_session.add(bad_anom)
+            db_session.flush()
 
     # Valid unavailable_tariff anomaly with NULL cost succeeds; duplicate reading_id rejected
     good_anom = Anomaly(
@@ -374,10 +374,10 @@ def test_stage1_cost_and_dedupe_constraints(db_session: Session) -> None:
         waveform=[200.0],
         baseline_waveform=[140.0],
     )
-    db_session.add(dup_anom)
     with pytest.raises(IntegrityError):
-        db_session.flush()
-    db_session.rollback()
+        with db_session.begin_nested():
+            db_session.add(dup_anom)
+            db_session.flush()
 
     # EnergyInsight consistent cost checks, active dedupe uniqueness, and Implemented allowance
     dedupe = f"PEAK_LOAD_SHIFT:facility={fac.id}:zone={zone.id}:meter={meter.id}"
@@ -436,10 +436,10 @@ def test_stage1_cost_and_dedupe_constraints(db_session: Session) -> None:
         priority=InsightPriority.MEDIUM.value,
         status=InsightStatus.IN_PROGRESS.value,
     )
-    db_session.add(ins_dup_active)
     with pytest.raises(IntegrityError):
-        db_session.flush()
-    db_session.rollback()
+        with db_session.begin_nested():
+            db_session.add(ins_dup_active)
+            db_session.flush()
 
     # Cross-zone meter_id rejected by fk_insights_meter_facility_zone
     bad_fk_ins = EnergyInsight(
@@ -459,7 +459,7 @@ def test_stage1_cost_and_dedupe_constraints(db_session: Session) -> None:
         priority=InsightPriority.MEDIUM.value,
         status=InsightStatus.RECOMMENDED.value,
     )
-    db_session.add(bad_fk_ins)
     with pytest.raises(IntegrityError):
-        db_session.flush()
-    db_session.rollback()
+        with db_session.begin_nested():
+            db_session.add(bad_fk_ins)
+            db_session.flush()
