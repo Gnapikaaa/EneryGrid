@@ -462,6 +462,7 @@ def test_db_insufficient_history_wakeup_on_earlier_backfill_and_immutability(
         retry_exhausted=False,
     )
     assert out2.baselines_ready == 1
+    db_session.flush()
     db_session.refresh(target)
     assert target.baseline_status == BaselineStatus.READY.value
     assert target.baseline_kw == Decimal("100.00")
