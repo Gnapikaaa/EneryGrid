@@ -37,7 +37,7 @@ def test_production_accepts_hardened_configuration() -> None:
         database_url=_VALID_TEST_DB_URL,
         jwt_secret_key=_STRONG_SECRET,
         allow_dev_auth_bypass=False,
-        allowed_origins="https://energygrid.example.com,https://app.energygrid.example.com",
+        allowed_origins="https://energygrid.example.com/,https://app.energygrid.example.com/",
         cors_allow_credentials=True,
     )
     assert settings.environment == Environment.PRODUCTION

@@ -2,12 +2,31 @@ import { ApiErrorPayload, FastApiValidationErrorItem } from '../types/auth';
 
 export const DEFAULT_API_BASE_URL = 'http://localhost:8000/api/v1';
 
+let hasWarnedMissingProdApiBase = false;
+
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL;
-  const raw = typeof configured === 'string' && configured.trim().length > 0
-    ? configured.trim()
-    : DEFAULT_API_BASE_URL;
-  return raw.replace(/\/+$/, '');
+  const hasConfigured = typeof configured === 'string' && configured.trim().length > 0;
+
+  if (!hasConfigured && import.meta.env.PROD && !hasWarnedMissingProdApiBase) {
+    hasWarnedMissingProdApiBase = true;
+    console.warn(
+      'VITE_API_BASE_URL is not configured for production build; falling back to localhost.'
+    );
+  }
+
+  const raw = (hasConfigured ? configured.trim() : DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.pathname === '/' || parsed.pathname === '') {
+        return `${raw}/api/v1`;
+      }
+    } catch {
+      // Fall back to trimmed string if URL parsing fails
+    }
+  }
+  return raw;
 }
 
 export const API_BASE_URL = getApiBaseUrl();

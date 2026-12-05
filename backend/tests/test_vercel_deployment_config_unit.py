@@ -198,6 +198,74 @@ class TestVercelDeploymentConfig(unittest.TestCase):
             self.assertIn(dist, pyproject_dep_names, f"Missing {dist} in pyproject.toml dependencies")
             self.assertIn(dist, req_dep_names, f"Missing {dist} in requirements.txt")
 
+    def test_backend_vercel_json_and_python_version_pin(self) -> None:
+        """Verify backend/.python-version and backend/vercel.json avoid --system uv overrides."""
+        py_version_file = _BACKEND_DIR / ".python-version"
+        self.assertTrue(py_version_file.exists(), "backend/.python-version must exist")
+        self.assertEqual(py_version_file.read_text(encoding="utf-8").strip(), "3.12")
+
+        vercel_json = json.loads((_BACKEND_DIR / "vercel.json").read_text(encoding="utf-8"))
+        self.assertEqual(vercel_json.get("framework"), "fastapi")
+        self.assertIn("installCommand", vercel_json)
+        self.assertIsNone(
+            vercel_json.get("installCommand"),
+            "installCommand must be null so Vercel runs managed uv sync into .venv",
+        )
+
+    def test_database_py_configures_serverless_nullpool_and_pgbouncer_prepare_threshold(self) -> None:
+        """Verify database.py disables psycopg3 prepared statements and uses NullPool on Vercel."""
+        db_py = (_BACKEND_DIR / "app" / "core" / "database.py").read_text(encoding="utf-8")
+        self.assertIn("prepare_threshold", db_py)
+        self.assertIn("NullPool", db_py)
+        self.assertIn("VERCEL", db_py)
+        self.assertIn("AWS_LAMBDA_FUNCTION_NAME", db_py)
+
+    def test_config_py_strips_trailing_slashes_from_allowed_origins(self) -> None:
+        """Verify config.py normalizes trailing slashes on ALLOWED_ORIGINS entries."""
+        config_py = (_BACKEND_DIR / "app" / "core" / "config.py").read_text(encoding="utf-8")
+        self.assertIn("text_val.rstrip(\"/\")", config_py)
+
+    def test_alembic_migrations_form_single_linear_chain(self) -> None:
+        """Verify Alembic revision files form a single unbroken linear chain with no duplicate heads."""
+        versions_dir = _BACKEND_DIR / "alembic" / "versions"
+        self.assertTrue(versions_dir.is_dir(), "alembic/versions directory must exist")
+
+        revisions: dict[str, str | None] = {}
+        for py_file in sorted(versions_dir.glob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
+            rev: str | None = None
+            down_rev: str | None = None
+            has_down_rev = False
+            for node in tree.body:
+                target_id = None
+                value_node = None
+                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                    target_id = node.targets[0].id
+                    value_node = node.value
+                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                    target_id = node.target.id
+                    value_node = node.value
+                if target_id == "revision" and value_node is not None:
+                    rev = ast.literal_eval(value_node)
+                elif target_id == "down_revision" and value_node is not None:
+                    down_rev = ast.literal_eval(value_node)
+                    has_down_rev = True
+
+            self.assertIsNotNone(rev, f"Missing revision in {py_file.name}")
+            self.assertTrue(has_down_rev, f"Missing down_revision in {py_file.name}")
+            self.assertNotIn(rev, revisions, f"Duplicate revision {rev} found")
+            revisions[rev] = down_rev  # type: ignore[index]
+
+        self.assertGreaterEqual(len(revisions), 1, "At least one Alembic migration must exist")
+        roots = [r for r, d in revisions.items() if d is None]
+        self.assertEqual(len(roots), 1, f"Expected exactly 1 root migration, found {roots}")
+
+        children: dict[str | None, list[str]] = {}
+        for rev, down_rev in revisions.items():
+            children.setdefault(down_rev, []).append(rev)
+        heads = [r for r in revisions if r not in children]
+        self.assertEqual(len(heads), 1, f"Expected single Alembic head, found {heads}")
+
 
 if __name__ == "__main__":
     unittest.main()

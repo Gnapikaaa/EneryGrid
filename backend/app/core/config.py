@@ -159,6 +159,12 @@ class Settings(BaseSettings):
     @field_validator("allowed_origins", mode="before")
     @classmethod
     def parse_allowed_origins(cls, value: object) -> list[str]:
+        def _clean_origin(origin: object) -> str:
+            text_val = str(origin).strip()
+            if not text_val or text_val == "*":
+                return text_val
+            return text_val.rstrip("/")
+
         if value is None:
             return ["http://localhost:3000", "http://127.0.0.1:3000"]
         if isinstance(value, str):
@@ -175,10 +181,10 @@ class Settings(BaseSettings):
                     raise ValueError(
                         "ALLOWED_ORIGINS JSON value must be an array of origin strings."
                     )
-                return [str(o).strip() for o in parsed if str(o).strip()]
-            return [item.strip() for item in raw.split(",") if item.strip()]
+                return [cleaned for o in parsed if (cleaned := _clean_origin(o))]
+            return [cleaned for item in raw.split(",") if (cleaned := _clean_origin(item))]
         if isinstance(value, (list, tuple, set)):
-            return [str(o).strip() for o in value if str(o).strip()]
+            return [cleaned for o in value if (cleaned := _clean_origin(o))]
         raise ValueError("ALLOWED_ORIGINS must be a list or comma-separated string.")
 
     @model_validator(mode="after")

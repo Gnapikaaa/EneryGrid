@@ -1,6 +1,10 @@
 from collections.abc import Generator
+import os
+from typing import Any
+
 from sqlalchemy import Engine, MetaData, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings, normalize_postgres_url
 
@@ -17,14 +21,30 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
+def is_serverless_runtime() -> bool:
+    return bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+
+
 def build_engine(database_url: str) -> Engine:
-    return create_engine(
-        normalize_postgres_url(database_url),
-        pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=10,
-        future=True,
-    )
+    normalized_url = normalize_postgres_url(database_url)
+    engine_kwargs: dict[str, Any] = {
+        "pool_pre_ping": True,
+        "future": True,
+    }
+
+    # Disable psycopg3 automatic prepared statements so Neon PgBouncer (-pooler)
+    # transaction pooling never fails with missing prepared statement errors.
+    if normalized_url.startswith("postgresql+psycopg://"):
+        engine_kwargs["connect_args"] = {"prepare_threshold": None}
+
+    if is_serverless_runtime():
+        engine_kwargs["poolclass"] = NullPool
+    else:
+        engine_kwargs["pool_size"] = 5
+        engine_kwargs["max_overflow"] = 10
+        engine_kwargs["pool_recycle"] = 300
+
+    return create_engine(normalized_url, **engine_kwargs)
 
 
 def build_session_factory(engine: Engine) -> sessionmaker[Session]:
