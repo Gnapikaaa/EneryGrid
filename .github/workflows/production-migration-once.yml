@@ -46,6 +46,7 @@ jobs:
 
           from sqlalchemy import create_engine, text
           from sqlalchemy.engine import make_url
+          from app.core.config import normalize_postgres_url
 
           url = make_url(os.environ["MIGRATION_DATABASE_URL"])
           expected_host = "ep-cold-mode-bi06r52n.c-5.ap-southeast-1.aws.neon.tech"
@@ -54,7 +55,7 @@ jobs:
           if url.database != "neondb" or url.query.get("sslmode") != "require":
               raise SystemExit("Migration URL does not target the expected TLS database.")
 
-          engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
+          engine = create_engine(normalize_postgres_url(os.environ["MIGRATION_DATABASE_URL"]))
           with engine.connect() as connection:
               database_name = connection.execute(text("SELECT current_database()")).scalar_one()
               app_tables = connection.execute(
@@ -81,8 +82,9 @@ jobs:
           import os
 
           from sqlalchemy import create_engine, inspect, text
+          from app.core.config import normalize_postgres_url
 
-          engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
+          engine = create_engine(normalize_postgres_url(os.environ["MIGRATION_DATABASE_URL"]))
           expected_tables = {
               "users",
               "facilities",
