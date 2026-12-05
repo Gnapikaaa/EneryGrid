@@ -1,4 +1,5 @@
 from logging.config import fileConfig
+import os
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -16,9 +17,13 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
+    # An explicit Alembic URL is useful for isolated tests and command-line overrides.
     url = config.get_main_option("sqlalchemy.url")
     if url:
         return normalize_postgres_url(url)
+    migration_url = os.getenv("MIGRATION_DATABASE_URL")
+    if migration_url:
+        return normalize_postgres_url(migration_url)
     return get_settings().database_url
 
 

@@ -160,7 +160,10 @@ def test_alembic_get_database_url_normalizes_all_formats(monkeypatch: pytest.Mon
     from contextlib import nullcontext
 
     env_path = Path(__file__).resolve().parents[1] / "alembic" / "env.py"
-
+    migration_raw_url = "postgres://migrator:pass@db.neon.tech/migrations?sslmode=require"
+    migration_expected_url = (
+        "postgresql+psycopg://migrator:pass@db.neon.tech/migrations?sslmode=require"
+    )
     for raw_url, expected_url in [
         ("postgresql://user:pass@db.neon.tech/app?sslmode=require", "postgresql+psycopg://user:pass@db.neon.tech/app?sslmode=require"),
         ("postgres://user:pass@db.neon.tech/app?sslmode=require", "postgresql+psycopg://user:pass@db.neon.tech/app?sslmode=require"),
@@ -188,12 +191,50 @@ def test_alembic_get_database_url_normalizes_all_formats(monkeypatch: pytest.Mon
         spec.loader.exec_module(module)
         assert module.get_database_url() == expected_url
 
-        # Also verify fallback to Settings.database_url when sqlalchemy.url is unset
+        # MIGRATION_DATABASE_URL takes precedence over the runtime Settings URL.
+        monkeypatch.setenv("MIGRATION_DATABASE_URL", migration_raw_url)
         stub_cfg.get_main_option = lambda _key: None
+        assert module.get_database_url() == migration_expected_url
+
+        # Without a migration URL, preserve the Settings.database_url fallback.
+        monkeypatch.delenv("MIGRATION_DATABASE_URL")
         monkeypatch.setattr(
             module,
             "get_settings",
             lambda _u=raw_url: Settings(_env_file=None, database_url=_u),
         )
         assert module.get_database_url() == expected_url
+
+
+def test_migration_0003_legacy_literal_is_not_a_bind_parameter() -> None:
+    import ast
+    from pathlib import Path
+
+    from sqlalchemy import text
+    from sqlalchemy.dialects import postgresql
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "alembic"
+        / "versions"
+        / "0003_phase2e_analytics_constraints.py"
+    )
+    migration_ast = ast.parse(migration_path.read_text(encoding="utf-8"))
+    backfill_sql = next(
+        ast.literal_eval(call.args[0])
+        for call in ast.walk(migration_ast)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "op"
+        and call.func.attr == "execute"
+        and call.args
+        and isinstance(call.args[0], ast.Constant)
+        and isinstance(call.args[0].value, str)
+        and "canonical_prefix" in call.args[0].value
+    )
+
+    compiled = text(backfill_sql).compile(dialect=postgresql.dialect())
+    assert compiled.params == {}
+    assert "':legacy='" in str(compiled)
 

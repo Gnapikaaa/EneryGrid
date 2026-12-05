@@ -202,7 +202,7 @@ def upgrade() -> None:
 
     # Backfill existing energy_insights rows safely before applying NOT NULL and partial unique index
     op.execute(
-        """
+        r"""
         WITH derived AS (
             SELECT
                 id,
@@ -254,7 +254,7 @@ def upgrade() -> None:
                 target.dedupe_key,
                 CASE
                     WHEN ranked.active_rn = 1 THEN LEFT(ranked.canonical_key, 200)
-                    ELSE ranked.canonical_prefix || ':legacy=' || target.id::text
+                    ELSE ranked.canonical_prefix || '\:legacy=' || target.id::text
                 END
             ),
             cost_estimate_status = COALESCE(target.cost_estimate_status, 'legacy_unverified'),
