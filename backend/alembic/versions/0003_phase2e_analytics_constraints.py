@@ -222,15 +222,15 @@ def upgrade() -> None:
                 d.derived_rule_code,
                 LEFT(
                     d.derived_rule_code
-                    || ':facility=' || d.facility_id
-                    || ':zone=' || d.zone_id::text
-                    || ':meter=' || COALESCE(d.meter_id::text, 'none'),
+                    || '\:facility=' || d.facility_id
+                    || '\:zone=' || d.zone_id::text
+                    || '\:meter=' || COALESCE(d.meter_id::text, 'none'),
                     155
                 ) AS canonical_prefix,
                 d.derived_rule_code
-                || ':facility=' || d.facility_id
-                || ':zone=' || d.zone_id::text
-                || ':meter=' || COALESCE(d.meter_id::text, 'none') AS canonical_key,
+                || '\:facility=' || d.facility_id
+                || '\:zone=' || d.zone_id::text
+                || '\:meter=' || COALESCE(d.meter_id::text, 'none') AS canonical_key,
                 CASE
                     WHEN d.status IN ('Recommended', 'In Progress') THEN
                         ROW_NUMBER() OVER (
