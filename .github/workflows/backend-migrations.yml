@@ -76,7 +76,7 @@ jobs:
             summary=$(tail -n 8 /tmp/alembic-upgrade.log \
               | sed -E 's#(postgres(?:ql)?(?:\+psycopg)?://[^:/[:space:]]+:)[^@[:space:]]+@#\1[REDACTED]@#g' \
               | tr '\n' ' ')
-            echo "::error title=Alembic upgrade failed::$summary"
+            printf '::error file=.github/workflows/backend-migrations.yml,line=73,title=Alembic upgrade failed::%s\n' "$summary"
             exit "$status"
           fi
 
