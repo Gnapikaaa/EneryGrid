@@ -23,10 +23,10 @@ import {
 import { getAnalyticsSummary, processAnalytics } from '../api/analytics';
 import {
   acknowledgeAnomaly,
+  fetchAllAnomalies,
   getAnomaly,
   getAnomalyHistory,
   investigateAnomaly,
-  listAnomalies,
   reopenAnomaly,
   resolveAnomaly,
 } from '../api/anomalies';
@@ -239,7 +239,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         },
         { maxPages: 5, signal: controller.signal }
       ),
-      listAnomalies({ facility_id: facilityId, page_size: 100 }, controller.signal),
+      fetchAllAnomalies({ facility_id: facilityId, page_size: 100 }, { maxPages: 10, signal: controller.signal }),
       listInsights({ facility_id: facilityId, page_size: 100 }, controller.signal),
       sourceScope === 'simulation'
         ? Promise.resolve(null)

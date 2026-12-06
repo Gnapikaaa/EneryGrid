@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setStoredAccessToken, clearStoredAccessToken } from './api/client';
+import { fetchAllAnomalies } from './api/anomalies';
 import { Dashboard } from './components/Dashboard';
 import {
   AnalyticsSummaryResponse,
@@ -850,6 +851,52 @@ describe('EnergyGrid backend-integrated dashboard', () => {
       expect(screen.getByText(/Avg 910 kW/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/1 interval\(s\) loaded/i)).toBeInTheDocument();
+  });
+
+  it('paginates all anomaly pages via fetchAllAnomalies without 100-item truncation', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost:8000');
+      const page = Number(url.searchParams.get('page') ?? '1');
+      const makeAnomaly = (idx: number): AnomalyResponse => ({
+        id: `00000000-0000-0000-0000-${String(idx).padStart(12, '0')}`,
+        event_code: `EG-${idx}`,
+        facility_id: 'demo-north-assembly',
+        zone_id: '11111111-1111-1111-1111-111111111111',
+        meter_id: 'aaaa1111-1111-1111-1111-111111111111',
+        reading_id: idx,
+        detected_at: '2026-12-05T14:00:00Z',
+        severity: 'Elevated',
+        status: 'Open',
+        z_score: '2.40',
+        actual_kw: '482.00',
+        expected_kw: '460.00',
+        deviation_pct: '4.78',
+        duration_min: 60,
+        estimated_waste_kwh: '22.0000',
+        estimated_cost: '3.19',
+        cost_estimate_status: 'available',
+        signature: 'Elevated Demand Spike',
+        recommendation: 'Inspect',
+        assigned_to_user_id: null,
+      });
+
+      const items =
+        page === 1
+          ? Array.from({ length: 100 }, (_, i) => makeAnomaly(i + 1))
+          : Array.from({ length: 22 }, (_, i) => makeAnomaly(101 + i));
+
+      return new Response(
+        JSON.stringify({ items, total: 122, page, page_size: 100, pages: 2 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await fetchAllAnomalies({ facility_id: 'demo-north-assembly', page_size: 100 });
+    expect(res.total).toBe(122);
+    expect(res.items).toHaveLength(122);
+    expect(res.truncated).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

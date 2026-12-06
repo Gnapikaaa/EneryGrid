@@ -45,6 +45,35 @@ export function listAnomalies(
   return apiClient.get<PaginatedResponse<AnomalyResponse>>(`/anomalies${qs}`, { signal });
 }
 
+export async function fetchAllAnomalies(
+  params: Omit<ListAnomaliesParams, 'page'>,
+  options: { maxPages?: number; signal?: AbortSignal } = {}
+): Promise<{ items: AnomalyResponse[]; total: number; truncated: boolean }> {
+  const maxPages = options.maxPages ?? 10;
+  const pageSize = params.page_size ?? 100;
+  const firstPage = await listAnomalies(
+    { ...params, page: 1, page_size: pageSize },
+    options.signal
+  );
+
+  const allItems = [...firstPage.items];
+  const targetPages = Math.min(firstPage.pages, maxPages);
+
+  for (let page = 2; page <= targetPages; page += 1) {
+    const nextPage = await listAnomalies(
+      { ...params, page, page_size: pageSize },
+      options.signal
+    );
+    allItems.push(...nextPage.items);
+  }
+
+  return {
+    items: allItems,
+    total: firstPage.total,
+    truncated: firstPage.pages > targetPages,
+  };
+}
+
 export function getAnomaly(
   anomalyId: string,
   signal?: AbortSignal

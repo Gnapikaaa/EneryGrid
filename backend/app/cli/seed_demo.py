@@ -1061,8 +1061,8 @@ def build_demo_readings(
     }
     downtime_recoveries: dict[str, dict[int, int]] = {
         "DEMO-MTR-302": {74: 7200},
-        "DEMO-MTR-403": {120: 28800},
-        "DEMO-MTR-502": {148: 28800},
+        "DEMO-MTR-403": {120: 7200},
+        "DEMO-MTR-502": {148: 7200},
     }
 
     spike_maps: dict[str, dict[int, float]] = {}

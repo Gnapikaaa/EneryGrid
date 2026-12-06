@@ -43,7 +43,7 @@ def test_seed_demo_is_idempotent_and_generates_anomalies_and_insights(
         assert first.facilities_created == 6
         assert first.zones_created == 20
         assert first.meters_created == 46
-        assert first.readings_inserted > 35000
+        assert first.readings_inserted == 35877
         assert first.readings_duplicates == 0
         assert 50 <= first.anomalies_total <= 100
         assert first.anomalies_transitioned >= 15
