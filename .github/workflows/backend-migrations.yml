@@ -164,7 +164,7 @@ jobs:
             if [ -z "$details" ]; then
               details=$(tail -n 15 /tmp/pytest.log | tr '\n' ' ')
             fi
-            details=$(printf '%s' "$details" | sed -E 's#(postgres(?:ql)?(?:\+psycopg)?://[^:/[:space:]]+:)[^@[:space:]]+@#\1[REDACTED]@#g')
+            details=$(printf '%s' "$details" | sed -E 's#(postgres(ql)?(\+psycopg)?://[^:/[:space:]]+:)[^@[:space:]]+@#\1[REDACTED]@#g')
             printf '::error file=.github/workflows/backend-migrations.yml,title=PytestFailure::%s\n' "$details"
             exit "$status"
           fi
