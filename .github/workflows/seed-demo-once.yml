@@ -1,0 +1,47 @@
+name: Seed demo data via live API (once)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Select SEED_DEMO to idempotently populate demo data via the deployed API
+        required: true
+        type: choice
+        options:
+          - "NO"
+          - SEED_DEMO
+        default: "NO"
+
+permissions:
+  contents: read
+
+jobs:
+  seed-demo:
+    if: github.ref == 'refs/heads/ai-studio-latest' && inputs.confirmation == 'SEED_DEMO'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      ENERGYGRID_ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+      ENERGYGRID_ADMIN_PASSWORD: ${{ secrets.ADMIN_INITIAL_PASSWORD }}
+
+    steps:
+      - name: Check out deployment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run idempotent demo seeding against deployed API
+        run: |
+          python -m app.cli.seed_demo \
+            --api-base https://energygrid-api.onrender.com/api/v1 \
+            --from-env
