@@ -949,31 +949,40 @@ def _pick_weekday_spike_map(
     tz: ZoneInfo,
     total_hours: int,
     step_hours: int,
-    target_hours_utc_or_local: list[tuple[int, float]],
+    target_bumps: list[float],
+    preferred_local_hours: list[int] | None = None,
     min_h: int = 1,
     max_h: int = 18 * 24,
     excluded_hours: set[int] | None = None,
 ) -> dict[int, float]:
-    """Select distinct weekday hours in recent history after baseline warmup."""
+    """Select distinct weekday slots in recent history on distinct local-hour buckets."""
     selected: dict[int, float] = {}
-    used_slots: set[int] = set(excluded_hours or set())
-    # Search distinct days spaced apart starting near anchor so all severities cover 24h..30d
-    for slot_target, bump in target_hours_utc_or_local:
+    blocked_h: set[int] = set(excluded_hours or set())
+    used_local_hours: set[int] = set()
+    used_h: list[int] = []
+
+    for idx, bump in enumerate(target_bumps):
+        pref_hr = (
+            preferred_local_hours[idx]
+            if preferred_local_hours and idx < len(preferred_local_hours)
+            else None
+        )
         for h in range(min_h, min(max_h, total_hours - 24 * 24)):
-            if h % step_hours != 0 or h in used_slots:
+            if h % step_hours != 0 or h in blocked_h:
                 continue
             ts = anchor - timedelta(hours=h)
             local_dt = ts.astimezone(tz)
             if local_dt.weekday() >= 5:
                 continue
-            cmp_slot = ts.hour if step_hours > 1 else local_dt.hour
-            if cmp_slot != slot_target:
+            if pref_hr is not None and local_dt.hour != pref_hr:
                 continue
-            # Ensure spacing from other spikes on same day
-            if any(abs(h - prev_h) < 12 for prev_h in used_slots):
+            if local_dt.hour in used_local_hours:
+                continue
+            if any(abs(h - prev_h) < 16 for prev_h in used_h):
                 continue
             selected[h] = bump
-            used_slots.add(h)
+            used_local_hours.add(local_dt.hour)
+            used_h.append(h)
             break
     return selected
 
@@ -1021,25 +1030,24 @@ def build_demo_readings(
             }
         )
 
-    # Precompute deterministic weekday spike maps for 6 hourly + 8 four-hour new anomaly meters
-    # 6 hourly meters * 6 spikes = 36 anomalies; 8 4h meters * 3 spikes = 24 anomalies; + 6 legacy = 66 total
-    hourly_spike_specs: dict[str, list[tuple[int, float]]] = {
-        "DEMO-MTR-301": [(14, 0.115), (16, 0.062), (9, 0.049), (19, 0.115), (11, 0.062), (21, 0.049)],
-        "DEMO-MTR-302": [(15, 0.115), (17, 0.062), (10, 0.049), (20, 0.115), (12, 0.062), (22, 0.049)],
-        "DEMO-MTR-401": [(14, 0.115), (16, 0.062), (9, 0.049), (19, 0.115), (11, 0.062), (21, 0.049)],
-        "DEMO-MTR-402": [(15, 0.115), (17, 0.062), (10, 0.049), (20, 0.115), (12, 0.062), (22, 0.049)],
-        "DEMO-MTR-501": [(14, 0.115), (16, 0.062), (9, 0.049), (19, 0.115), (11, 0.062), (21, 0.049)],
-        "DEMO-MTR-601": [(15, 0.115), (17, 0.062), (10, 0.049), (20, 0.115), (12, 0.062), (22, 0.049)],
+    # Precompute deterministic weekday spike maps for 6 hourly + 7 four-hour new anomaly meters
+    # 6 hourly * 5 = 30; 7 4h * 3 = 21; + gradual drift (~4) + legacy (~5) = ~60 total anomalies
+    hourly_spike_specs: dict[str, tuple[list[int], list[float]]] = {
+        "DEMO-MTR-301": ([14, 16, 9, 19, 11], [0.115, 0.062, 0.049, 0.115, 0.062]),
+        "DEMO-MTR-302": ([15, 17, 10, 20, 12], [0.115, 0.062, 0.049, 0.115, 0.049]),
+        "DEMO-MTR-401": ([14, 16, 9, 19, 11], [0.115, 0.062, 0.049, 0.115, 0.062]),
+        "DEMO-MTR-402": ([15, 17, 10, 20, 12], [0.115, 0.062, 0.049, 0.115, 0.049]),
+        "DEMO-MTR-501": ([14, 16, 9, 19, 11], [0.115, 0.062, 0.049, 0.115, 0.062]),
+        "DEMO-MTR-601": ([15, 17, 10, 20, 12], [0.115, 0.062, 0.049, 0.115, 0.049]),
     }
-    four_hour_spike_specs: dict[str, list[tuple[int, float]]] = {
-        "DEMO-MTR-102C": [(16, 0.115), (20, 0.062), (0, 0.049)],
-        "DEMO-MTR-201C": [(16, 0.115), (20, 0.062), (0, 0.049)],
-        "DEMO-MTR-202C": [(16, 0.115), (20, 0.062), (0, 0.049)],
-        "DEMO-MTR-403": [(16, 0.115), (20, 0.062), (0, 0.049)],
-        "DEMO-MTR-404": [(16, 0.115), (20, 0.062), (0, 0.049)],
-        "DEMO-MTR-502": [(16, 0.115), (20, 0.062), (0, 0.049)],
-        "DEMO-MTR-602": [(16, 0.115), (20, 0.062), (0, 0.049)],
-        "DEMO-MTR-603": [(16, 0.115), (20, 0.062), (0, 0.049)],
+    four_hour_spike_specs: dict[str, list[float]] = {
+        "DEMO-MTR-102C": [0.115, 0.062, 0.049],
+        "DEMO-MTR-201C": [0.115, 0.062, 0.049],
+        "DEMO-MTR-202C": [0.115, 0.062, 0.049],
+        "DEMO-MTR-403": [0.115, 0.062, 0.049],
+        "DEMO-MTR-404": [0.115, 0.062, 0.049],
+        "DEMO-MTR-502": [0.115, 0.062, 0.049],
+        "DEMO-MTR-603": [0.115, 0.062, 0.049],
     }
 
     meter_fac_map = {m["facility_id"]: tz_by_facility[m["facility_id"]] for m in DEMO_METERS}
@@ -1058,24 +1066,25 @@ def build_demo_readings(
     }
 
     spike_maps: dict[str, dict[int, float]] = {}
-    for code, targets in hourly_spike_specs.items():
+    for code, (pref_hrs, bumps) in hourly_spike_specs.items():
         excluded = downtime_skips.get(code, set()) | set(downtime_recoveries.get(code, {}).keys())
         spike_maps[code] = _pick_weekday_spike_map(
             anchor=anchor,
             tz=meter_tz_by_code[code],
             total_hours=primary_hours,
             step_hours=1,
-            target_hours_utc_or_local=targets,
+            target_bumps=bumps,
+            preferred_local_hours=pref_hrs,
             excluded_hours=excluded,
         )
-    for code, targets in four_hour_spike_specs.items():
+    for code, bumps in four_hour_spike_specs.items():
         excluded = downtime_skips.get(code, set()) | set(downtime_recoveries.get(code, {}).keys())
         spike_maps[code] = _pick_weekday_spike_map(
             anchor=anchor,
             tz=meter_tz_by_code[code],
             total_hours=primary_hours,
             step_hours=4,
-            target_hours_utc_or_local=targets,
+            target_bumps=bumps,
             min_h=12,
             excluded_hours=excluded,
         )
@@ -1083,6 +1092,8 @@ def build_demo_readings(
     for h in range(primary_hours - 1, -1, -1):
         ts = anchor - timedelta(hours=h)
         jitter_h = math.sin(h * 0.7) * 2.5
+        weather_temp = 17.0 + 13.0 * (0.5 + 0.5 * math.sin((h % 24 - 6) * math.pi / 12.0))
+        flat_indoor_temp = 21.0 + 0.6 * math.cos(h * 0.23)
 
         # Local times per facility timezone
         det_local = ts.astimezone(tz_by_facility["demo-north-assembly"])
@@ -1096,19 +1107,24 @@ def build_demo_readings(
         chi_wknd = chi_local.weekday() >= 5
         sj_wknd = sj_local.weekday() >= 5
 
-        # --- Existing 8 meters on Facilities 1 & 2 (preserve exact 18d & 2d patterns, backfill older) ---
-        cnc_base = 460.0 if 7 <= det_hr < 19 else 220.0
+        def _is_active_shift(hr: int, wknd: bool) -> bool:
+            return (6 <= hr < 22) if not wknd else (8 <= hr < 22)
+
+        def _is_peak_window(hr: int, wknd: bool) -> bool:
+            return (not wknd) and ((9 <= hr < 12) or (18 <= hr < 22))
+
+        # --- Existing 8 meters on Facilities 1 & 2 (preserve legacy 18d/2d & clean 65d backfill) ---
+        cnc_base = 460.0 if 7 <= det_hr < 19 else 160.0
         cnc_kw = cnc_base + jitter_h + (cnc_base * 0.048 if h == 4 else 0.0)
-        _emit("DEMO-MTR-101", h, cnc_kw, 0.945, 20.5 + 3.0 * math.sin(det_hr / 3.8))
+        _emit("DEMO-MTR-101", h, cnc_kw, 0.945, flat_indoor_temp)
 
         comp_base = 252.0 if 6 <= det_hr < 22 else 234.0
         comp_spike = comp_base * 0.12 if h == 2 else (comp_base * 0.062 if h == 18 else 0.0)
-        _emit("DEMO-MTR-102", h, comp_base + jitter_h + comp_spike, 0.825, 22.0 + 2.0 * math.sin(det_hr / 4.0))
+        _emit("DEMO-MTR-102", h, comp_base + jitter_h + comp_spike, 0.825, flat_indoor_temp)
 
-        is_pit_peak = (9 <= pit_hr < 12) or (18 <= pit_hr < 22)
-        press_base = 620.0 if is_pit_peak else 160.0
+        press_base = 620.0 if _is_peak_window(pit_hr, pit_wknd) else (160.0 if _is_active_shift(pit_hr, pit_wknd) else 100.0)
         press_spike = press_base * 0.062 if h == 6 else (press_base * 0.048 if h == 26 else 0.0)
-        _emit("DEMO-MTR-201", h, press_base + jitter_h + press_spike, 0.840, 23.0 + 3.5 * math.sin(pit_hr / 3.5))
+        _emit("DEMO-MTR-201", h, press_base + jitter_h + press_spike, 0.840, flat_indoor_temp)
 
         pit_temp = 17.0 + 13.0 * (0.5 + 0.5 * math.sin((pit_hr - 6) * math.pi / 12.0))
         hvac_base = 280.0 + 9.0 * (pit_temp - 17.0)
@@ -1116,21 +1132,21 @@ def build_demo_readings(
         _emit("DEMO-MTR-202", h, hvac_base + (jitter_h * 0.6) + hvac_spike, 0.950, pit_temp)
 
         jitter_b = math.cos(h * 0.5) * 2.0
-        _emit("DEMO-MTR-101B", h, (380.0 if 7 <= det_hr < 19 else 170.0) + jitter_b, 0.932, 20.0)
-        _emit("DEMO-MTR-102B", h, (152.0 if not det_wknd else 118.0) + jitter_b, 0.915, 21.5)
-        _emit("DEMO-MTR-201B", h, (310.0 if 8 <= pit_hr < 20 else 130.0) + jitter_b, 0.925, 22.0)
-        _emit("DEMO-MTR-202B", h, (212.0 if not pit_wknd else 164.0) + jitter_b, 0.940, 21.0)
+        _emit("DEMO-MTR-101B", h, (380.0 if 7 <= det_hr < 19 else 135.0) + jitter_b, 0.932, flat_indoor_temp)
+        _emit("DEMO-MTR-102B", h, (190.0 if _is_active_shift(det_hr, det_wknd) else 65.0) + jitter_b, 0.915, flat_indoor_temp)
+        _emit("DEMO-MTR-201B", h, (310.0 if 8 <= pit_hr < 20 else 105.0) + jitter_b, 0.925, flat_indoor_temp)
+        _emit("DEMO-MTR-202B", h, (250.0 if _is_active_shift(pit_hr, pit_wknd) else 85.0) + jitter_b, 0.940, flat_indoor_temp)
 
         # --- New Hourly Primary Meters (8 meters across Facilities 3-6) ---
         chi_temp = 15.0 + 12.0 * (0.5 + 0.5 * math.sin((chi_hr - 6) * math.pi / 12.0))
         sj_temp = 16.0 + 11.0 * (0.5 + 0.5 * math.sin((sj_hr - 6) * math.pi / 12.0))
 
-        # DEMO-MTR-301 (Hourly, off-peak baseload + thermal + 6 spikes)
-        b301 = (375.0 if chi_wknd else 415.0) + 7.0 * (chi_temp - 15.0)
+        # DEMO-MTR-301 (Hourly: off-peak baseload + thermal correlation + 6 spikes)
+        b301 = (375.0 if chi_wknd else 415.0) + 8.5 * (chi_temp - 15.0)
         s301 = b301 * spike_maps["DEMO-MTR-301"].get(h, 0.0)
         _emit("DEMO-MTR-301", h, b301 + (jitter_h * 0.6) + s301, 0.935, chi_temp)
 
-        # DEMO-MTR-302 (Hourly, low PF 0.830 + off-peak baseload + gap_bounded downtime + 6 spikes)
+        # DEMO-MTR-302 (Hourly: low PF 0.830 + off-peak baseload + gap_bounded downtime + 6 spikes)
         if h not in downtime_skips["DEMO-MTR-302"]:
             iv = downtime_recoveries["DEMO-MTR-302"].get(h, 3600)
             qf = "gap_bounded" if iv != 3600 else "valid"
@@ -1143,60 +1159,56 @@ def build_demo_readings(
                 h,
                 b302 + jitter_h + s302,
                 0.830,
-                chi_temp + 2.0,
+                flat_indoor_temp,
                 interval_seconds=iv,
                 quality_flag=qf,
             )
 
-        # DEMO-MTR-303 (Hourly, peak load shift on chilled docks)
-        is_chi_peak = (9 <= chi_hr < 12) or (18 <= chi_hr < 22)
-        b303 = (295.0 if (is_chi_peak and not chi_wknd) else 88.0) + jitter_b
-        _emit("DEMO-MTR-303", h, b303, 0.930, chi_temp + 1.0)
+        # DEMO-MTR-303 (Hourly: peak load shift on chilled docks)
+        b303 = (310.0 if _is_peak_window(chi_hr, chi_wknd) else (105.0 if _is_active_shift(chi_hr, chi_wknd) else 40.0)) + jitter_b
+        _emit("DEMO-MTR-303", h, b303, 0.930, flat_indoor_temp)
 
-        # DEMO-MTR-401 (Hourly, thermal correlated cleanroom chiller + 6 spikes)
-        b401 = (540.0 if not sj_wknd else 470.0) + 12.0 * (sj_temp - 16.0)
+        # DEMO-MTR-401 (Hourly: thermal correlated cleanroom chiller + 6 spikes)
+        b401 = 440.0 + 18.0 * (sj_temp - 16.0) if _is_active_shift(sj_hr, sj_wknd) else 190.0 + 4.0 * (sj_temp - 16.0)
         s401 = b401 * spike_maps["DEMO-MTR-401"].get(h, 0.0)
         _emit("DEMO-MTR-401", h, b401 + (jitter_h * 0.6) + s401, 0.952, sj_temp)
 
-        # DEMO-MTR-402 (Hourly, EUV lithography peak-heavy + 6 spikes)
-        is_sj_peak = (9 <= sj_hr < 12) or (18 <= sj_hr < 22)
-        b402 = 720.0 if (is_sj_peak and not sj_wknd) else (220.0 if not sj_wknd else 160.0)
+        # DEMO-MTR-402 (Hourly: EUV lithography peak-heavy + 6 spikes)
+        b402 = 720.0 if _is_peak_window(sj_hr, sj_wknd) else (240.0 if _is_active_shift(sj_hr, sj_wknd) else 90.0)
         s402 = b402 * spike_maps["DEMO-MTR-402"].get(h, 0.0)
-        _emit("DEMO-MTR-402", h, b402 + jitter_h + s402, 0.928, sj_temp + 1.5)
+        _emit("DEMO-MTR-402", h, b402 + jitter_h + s402, 0.928, flat_indoor_temp)
 
-        # DEMO-MTR-501 (Hourly, continuous refinery charge pump, low PF 0.818 + baseload + 6 spikes)
-        b501 = 760.0 if (6 <= chi_hr < 22 and not chi_wknd) else 720.0
+        # DEMO-MTR-501 (Hourly: refinery charge pump, low PF 0.818 + off-peak baseload + 6 spikes)
+        b501 = 760.0 if _is_active_shift(chi_hr, chi_wknd) else 720.0
         s501 = b501 * spike_maps["DEMO-MTR-501"].get(h, 0.0)
-        _emit("DEMO-MTR-501", h, b501 + jitter_h + s501, 0.818, chi_temp + 4.0)
+        _emit("DEMO-MTR-501", h, b501 + jitter_h + s501, 0.818, flat_indoor_temp)
 
-        # DEMO-MTR-503 (Hourly, overhead condenser thermal correlated)
-        b503 = 360.0 + 11.0 * (chi_temp - 15.0)
+        # DEMO-MTR-503 (Hourly: overhead condenser thermal correlated)
+        b503 = 360.0 + 13.0 * (chi_temp - 15.0) if _is_active_shift(chi_hr, chi_wknd) else 155.0 + 4.0 * (chi_temp - 15.0)
         _emit("DEMO-MTR-503", h, b503 + (jitter_h * 0.5), 0.948, chi_temp)
 
-        # DEMO-MTR-601 (Hourly, AS/RS weekday peak load shift + 6 spikes)
-        is_atl_peak = (9 <= pit_hr < 12) or (18 <= pit_hr < 22)
-        b601 = 440.0 if (is_atl_peak and not pit_wknd) else (120.0 if not pit_wknd else 78.0)
+        # DEMO-MTR-601 (Hourly: AS/RS peak load shift + 6 spikes)
+        b601 = 440.0 if _is_peak_window(pit_hr, pit_wknd) else (130.0 if _is_active_shift(pit_hr, pit_wknd) else 48.0)
         s601 = b601 * spike_maps["DEMO-MTR-601"].get(h, 0.0)
-        _emit("DEMO-MTR-601", h, b601 + jitter_h + s601, 0.940, pit_temp)
+        _emit("DEMO-MTR-601", h, b601 + jitter_h + s601, 0.940, flat_indoor_temp)
 
         # --- New 4-Hour Meters (h % 4 == 0 -> 28 meters across all 6 facilities) ---
         if h % 4 == 0:
             j4 = math.sin(h * 0.35) * 1.5
             # Facility 1 new 4h meters
-            b101c = (150.0 + 4.0 * (pit_temp - 17.0)) if not det_wknd else 98.0 + 2.5 * (pit_temp - 17.0)
-            _emit("DEMO-MTR-101C", h, b101c + j4, 0.940, pit_temp, interval_seconds=14400)
+            b101c = 175.0 if _is_active_shift(det_hr, det_wknd) else 65.0
+            _emit("DEMO-MTR-101C", h, b101c + j4, 0.940, flat_indoor_temp, interval_seconds=14400)
 
-            drift_102c = min(14.0, max(0.0, (240 - h) * 0.05))
-            b102c = (155.0 if not det_wknd else 118.0) + drift_102c
+            b102c = 165.0 if _is_active_shift(det_hr, det_wknd) else 60.0
             s102c = b102c * spike_maps["DEMO-MTR-102C"].get(h, 0.0)
-            _emit("DEMO-MTR-102C", h, b102c + j4 + s102c, 0.865, pit_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-102C", h, b102c + j4 + s102c, 0.865, flat_indoor_temp, interval_seconds=14400)
 
             # Facility 2 new 4h meters
-            b201c = 250.0 if 6 <= pit_hr < 22 else 235.0
+            b201c = 250.0 if _is_active_shift(pit_hr, pit_wknd) else 235.0
             s201c = b201c * spike_maps["DEMO-MTR-201C"].get(h, 0.0)
-            _emit("DEMO-MTR-201C", h, b201c + j4 + s201c, 0.825, pit_temp + 2.0, interval_seconds=14400)
+            _emit("DEMO-MTR-201C", h, b201c + j4 + s201c, 0.825, flat_indoor_temp, interval_seconds=14400)
 
-            b202c = 140.0 + 5.5 * (pit_temp - 17.0)
+            b202c = 140.0 + 7.5 * (pit_temp - 17.0) if _is_active_shift(pit_hr, pit_wknd) else 60.0 + 2.0 * (pit_temp - 17.0)
             s202c = b202c * spike_maps["DEMO-MTR-202C"].get(h, 0.0)
             _emit("DEMO-MTR-202C", h, b202c + j4 + s202c, 0.938, pit_temp, interval_seconds=14400)
 
@@ -1204,81 +1216,81 @@ def build_demo_readings(
             _emit(
                 "DEMO-MTR-301B",
                 h,
-                (405.0 if not chi_wknd else 335.0) + j4,
+                (410.0 if _is_active_shift(chi_hr, chi_wknd) else 155.0) + j4,
                 0.942,
-                chi_temp,
+                flat_indoor_temp,
                 interval_seconds=14400,
             )
             _emit(
                 "DEMO-MTR-302B",
                 h,
-                (305.0 if 7 <= chi_hr < 19 else 160.0) + j4,
+                (305.0 if _is_active_shift(chi_hr, chi_wknd) else 115.0) + j4,
                 0.878,
-                chi_temp,
+                flat_indoor_temp,
                 interval_seconds=14400,
             )
             _emit(
                 "DEMO-MTR-303B",
                 h,
-                (192.0 if not chi_wknd else 115.0) + j4,
+                (192.0 if _is_active_shift(chi_hr, chi_wknd) else 72.0) + j4,
                 0.944,
-                chi_temp,
+                flat_indoor_temp,
                 interval_seconds=14400,
             )
             _emit(
                 "DEMO-MTR-304",
                 h,
-                115.0 + 4.2 * (chi_temp - 15.0) + j4,
+                (165.0 if _is_active_shift(chi_hr, chi_wknd) else 60.0) + j4,
                 0.950,
-                chi_temp,
+                flat_indoor_temp,
                 interval_seconds=14400,
             )
             _emit(
                 "DEMO-MTR-304B",
                 h,
-                (138.0 if 6 <= chi_hr < 18 else 65.0) + j4,
+                (138.0 if _is_active_shift(chi_hr, chi_wknd) else 48.0) + j4,
                 0.960,
-                chi_temp,
+                flat_indoor_temp,
                 interval_seconds=14400,
             )
 
             # Facility 4 new 4h meters
-            _emit("DEMO-MTR-401B", h, (565.0 if 7 <= sj_hr < 21 else 520.0) + j4, 0.946, sj_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-401B", h, (565.0 if _is_active_shift(sj_hr, sj_wknd) else 520.0) + j4, 0.946, flat_indoor_temp, interval_seconds=14400)
             _emit(
                 "DEMO-MTR-402B",
                 h,
-                (370.0 if (6 <= sj_hr < 20 and not sj_wknd) else 155.0) + j4,
+                (370.0 if _is_active_shift(sj_hr, sj_wknd) else 135.0) + j4,
                 0.935,
-                sj_temp,
+                flat_indoor_temp,
                 interval_seconds=14400,
             )
             if h not in downtime_skips["DEMO-MTR-403"]:
                 iv403 = downtime_recoveries["DEMO-MTR-403"].get(h, 14400)
                 qf403 = "gap_bounded" if iv403 != 14400 else "valid"
-                b403 = 505.0 if 6 <= sj_hr < 22 else 470.0
+                b403 = 505.0 if _is_active_shift(sj_hr, sj_wknd) else 190.0
                 s403 = b403 * spike_maps["DEMO-MTR-403"].get(h, 0.0)
                 _emit(
                     "DEMO-MTR-403",
                     h,
                     b403 + j4 + s403,
                     0.835,
-                    sj_temp,
+                    flat_indoor_temp,
                     interval_seconds=iv403,
                     quality_flag=qf403,
                 )
-            _emit("DEMO-MTR-403B", h, (330.0 if 6 <= sj_hr < 22 else 305.0) + j4, 0.918, sj_temp, interval_seconds=14400)
-            b404 = 340.0 if (6 <= sj_hr < 22 and not sj_wknd) else 160.0
+            _emit("DEMO-MTR-403B", h, (330.0 if _is_active_shift(sj_hr, sj_wknd) else 125.0) + j4, 0.918, flat_indoor_temp, interval_seconds=14400)
+            b404 = 340.0 if _is_active_shift(sj_hr, sj_wknd) else 130.0
             s404 = b404 * spike_maps["DEMO-MTR-404"].get(h, 0.0)
-            _emit("DEMO-MTR-404", h, b404 + j4 + s404, 0.922, sj_temp, interval_seconds=14400)
-            _emit("DEMO-MTR-404B", h, (220.0 if 7 <= sj_hr < 19 else 95.0) + j4, 0.880, sj_temp, interval_seconds=14400)
-            _emit("DEMO-MTR-404C", h, (184.0 if not sj_wknd else 112.0) + j4, 0.940, sj_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-404", h, b404 + j4 + s404, 0.922, flat_indoor_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-404B", h, (220.0 if _is_active_shift(sj_hr, sj_wknd) else 85.0) + j4, 0.912, flat_indoor_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-404C", h, (184.0 if _is_active_shift(sj_hr, sj_wknd) else 70.0) + j4, 0.940, flat_indoor_temp, interval_seconds=14400)
 
             # Facility 5 new 4h meters
-            _emit("DEMO-MTR-501B", h, (425.0 if not chi_wknd else 355.0) + j4, 0.930, chi_temp + 2.0, interval_seconds=14400)
+            _emit("DEMO-MTR-501B", h, (425.0 if _is_active_shift(chi_hr, chi_wknd) else 160.0) + j4, 0.930, flat_indoor_temp, interval_seconds=14400)
             if h not in downtime_skips["DEMO-MTR-502"]:
                 iv502 = downtime_recoveries["DEMO-MTR-502"].get(h, 14400)
                 qf502 = "gap_bounded" if iv502 != 14400 else "valid"
-                b502 = 430.0 + 11.0 * (chi_temp - 15.0)
+                b502 = 430.0 + 13.0 * (chi_temp - 15.0) if _is_active_shift(chi_hr, chi_wknd) else 170.0 + 3.0 * (chi_temp - 15.0)
                 s502 = b502 * spike_maps["DEMO-MTR-502"].get(h, 0.0)
                 _emit(
                     "DEMO-MTR-502",
@@ -1289,30 +1301,29 @@ def build_demo_readings(
                     interval_seconds=iv502,
                     quality_flag=qf502,
                 )
-            _emit("DEMO-MTR-502B", h, (385.0 if not chi_wknd else 320.0) + j4, 0.945, chi_temp, interval_seconds=14400)
-            _emit("DEMO-MTR-503B", h, (268.0 if not chi_wknd else 210.0) + j4, 0.934, chi_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-502B", h, (385.0 if _is_active_shift(chi_hr, chi_wknd) else 145.0) + j4, 0.945, flat_indoor_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-503B", h, (268.0 if _is_active_shift(chi_hr, chi_wknd) else 100.0) + j4, 0.934, flat_indoor_temp, interval_seconds=14400)
             _emit(
                 "DEMO-MTR-504",
                 h,
-                (315.0 if (7 <= chi_hr < 19 and not chi_wknd) else 120.0) + j4,
+                (315.0 if _is_active_shift(chi_hr, chi_wknd) else 115.0) + j4,
                 0.928,
-                chi_temp,
+                flat_indoor_temp,
                 interval_seconds=14400,
             )
-            _emit("DEMO-MTR-504B", h, (165.0 if 7 <= chi_hr < 19 else 85.0) + j4, 0.875, chi_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-504B", h, (165.0 if _is_active_shift(chi_hr, chi_wknd) else 65.0) + j4, 0.875, flat_indoor_temp, interval_seconds=14400)
 
             # Facility 6 new 4h meters
-            _emit("DEMO-MTR-601B", h, (226.0 if (7 <= pit_hr < 20 and not pit_wknd) else 84.0) + j4, 0.932, pit_temp, interval_seconds=14400)
-            drift_602 = min(18.0, max(0.0, (240 - h) * 0.075))
-            b602 = (305.0 if (7 <= pit_hr < 21 and not pit_wknd) else 112.0) + drift_602
-            s602 = b602 * spike_maps["DEMO-MTR-602"].get(h, 0.0)
-            _emit("DEMO-MTR-602", h, b602 + j4 + s602, 0.872, pit_temp, interval_seconds=14400)
-            _emit("DEMO-MTR-602B", h, (152.0 if not pit_wknd else 70.0) + j4, 0.936, pit_temp, interval_seconds=14400)
-            b603 = 445.0 if (7 <= pit_hr < 20 and not pit_wknd) else 170.0
+            _emit("DEMO-MTR-601B", h, (226.0 if _is_active_shift(pit_hr, pit_wknd) else 84.0) + j4, 0.932, flat_indoor_temp, interval_seconds=14400)
+            drift_602 = min(18.0, max(0.0, (32 - h) * 0.65)) if h < 32 else 0.0
+            b602 = (305.0 if _is_active_shift(pit_hr, pit_wknd) else 112.0) + drift_602
+            _emit("DEMO-MTR-602", h, b602 + j4, 0.872, flat_indoor_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-602B", h, (152.0 if _is_active_shift(pit_hr, pit_wknd) else 56.0) + j4, 0.936, flat_indoor_temp, interval_seconds=14400)
+            b603 = 445.0 if _is_active_shift(pit_hr, pit_wknd) else 160.0
             s603 = b603 * spike_maps["DEMO-MTR-603"].get(h, 0.0)
-            _emit("DEMO-MTR-603", h, b603 + j4 + s603, 0.840, pit_temp, interval_seconds=14400)
-            _emit("DEMO-MTR-603B", h, (186.0 if 6 <= pit_hr < 22 else 174.0) + j4, 0.928, pit_temp, interval_seconds=14400)
-            _emit("DEMO-MTR-604", h, 145.0 + 6.5 * (pit_temp - 17.0) + j4, 0.948, pit_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-603", h, b603 + j4 + s603, 0.840, flat_indoor_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-603B", h, (186.0 if _is_active_shift(pit_hr, pit_wknd) else 68.0) + j4, 0.928, flat_indoor_temp, interval_seconds=14400)
+            _emit("DEMO-MTR-604", h, (145.0 + 8.5 * (pit_temp - 17.0) if _is_active_shift(pit_hr, pit_wknd) else 60.0 + 2.0 * (pit_temp - 17.0)) + j4, 0.948, pit_temp, interval_seconds=14400)
 
     return readings
 
