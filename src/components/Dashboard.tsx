@@ -124,6 +124,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
   const [users, setUsers] = useState<AuthUser[]>([]);
 
   const [facilityDataLoading, setFacilityDataLoading] = useState<boolean>(false);
+  const [loadedScopeKey, setLoadedScopeKey] = useState<string | null>(null);
   const [facilityDataError, setFacilityDataError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState<number>(0);
 
@@ -220,6 +221,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
     }
 
     const controller = new AbortController();
+    const requestScopeKey = `${facilityId}|${selectedZoneId ?? ''}|${timeWindow}|${sourceScope}`;
     setFacilityDataLoading(true);
     setFacilityDataError(null);
     setAnomalyActionError(null);
@@ -259,6 +261,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         setAnomaliesRaw(anomaliesRes.items);
         setInsightsRaw(insightsRes.items);
         setSummaryRaw(summaryRes);
+        setLoadedScopeKey(requestScopeKey);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -284,7 +287,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
   const facilityTimezone = activeFacility?.timezone ?? 'UTC';
   const facilityCurrency = activeFacility?.currencyCode ?? 'USD';
 
-  const activeSummary = sourceScope !== 'simulation' ? summaryRaw : null;
+  const currentScopeKey = `${facilityId ?? ''}|${selectedZoneId ?? ''}|${timeWindow}|${sourceScope}`;
+  const isScopeTransitioning = Boolean(
+    facilityId && facilityDataLoading && loadedScopeKey !== currentScopeKey
+  );
+  const activeSummary =
+    sourceScope !== 'simulation' && !isScopeTransitioning ? summaryRaw : null;
 
   const mappedMeters = useMemo(
     () => mapMetersToAssets(metersRaw, zonesRaw, activeSummary?.meter_snapshots ?? []),
@@ -1013,7 +1021,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                   />
                 </div>
                 <div className="text-slate-500 font-mono tabular-nums">
-                  {activeSummary ? (
+                  {isScopeTransitioning ? (
+                    <span>Loading intervals & analytics...</span>
+                  ) : activeSummary ? (
                     <span>
                       {activeSummary.reading_count.toLocaleString()} intervals
                       {activeSummary.latest_recorded_at
@@ -1042,31 +1052,33 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2.5 flex-wrap">
                     <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
-                      {kpis.totalMwh.toFixed(1)} MWh
+                      {isScopeTransitioning ? '— MWh' : `${kpis.totalMwh.toFixed(1)} MWh`}
                     </span>
                     <span className="text-xs font-mono tabular-nums text-slate-600">
-                      Avg {kpis.avgDemandKw.toLocaleString()} kW
+                      {isScopeTransitioning ? 'Avg — kW' : `Avg ${kpis.avgDemandKw.toLocaleString()} kW`}
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
-                    {kpis.consumptionTrendPct !== null
-                      ? `${kpis.consumptionTrendPct >= 0 ? '+' : ''}${kpis.consumptionTrendPct.toFixed(1)}% vs prior ${timeWindow}`
-                      : activeFacility
-                        ? `Tariff ${formatCurrency(activeFacility.offPeakTariffRate, facilityCurrency, {
-                            minimumFractionDigits: 3,
-                            maximumFractionDigits: 3,
-                          })} / ${formatCurrency(activeFacility.peakTariffRate, facilityCurrency, {
-                            minimumFractionDigits: 3,
-                            maximumFractionDigits: 3,
-                          })} peak`
-                        : 'Loading tariff...'}
+                    {isScopeTransitioning
+                      ? `Loading ${timeWindow} metrics...`
+                      : kpis.consumptionTrendPct !== null
+                        ? `${kpis.consumptionTrendPct >= 0 ? '+' : ''}${kpis.consumptionTrendPct.toFixed(1)}% vs prior ${timeWindow}`
+                        : activeFacility
+                          ? `Tariff ${formatCurrency(activeFacility.offPeakTariffRate, facilityCurrency, {
+                              minimumFractionDigits: 3,
+                              maximumFractionDigits: 3,
+                            })} / ${formatCurrency(activeFacility.peakTariffRate, facilityCurrency, {
+                              minimumFractionDigits: 3,
+                              maximumFractionDigits: 3,
+                            })} peak`
+                          : 'Loading tariff...'}
                   </div>
                 </div>
 
                 <div className="bg-white border border-slate-200 rounded-lg p-4">
                   <div className="text-xs font-medium text-slate-500">Peak Demand vs Ceiling</div>
                   <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
-                    {kpis.peakDemandKw.toLocaleString()} kW
+                    {isScopeTransitioning ? '— kW' : `${kpis.peakDemandKw.toLocaleString()} kW`}
                   </div>
                   <div
                     className={`mt-1 text-xs font-mono tabular-nums ${
@@ -1075,17 +1087,20 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                         : 'text-slate-500'
                     }`}
                   >
-                    {kpis.demandHeadroomPct}% of {kpis.demandCeilingKw.toLocaleString()} kW limit
+                    {isScopeTransitioning
+                      ? 'Loading demand headroom...'
+                      : `${kpis.demandHeadroomPct}% of ${kpis.demandCeilingKw.toLocaleString()} kW limit`}
                   </div>
                 </div>
 
                 <div className="bg-white border border-slate-200 rounded-lg p-4">
                   <div className="text-xs font-medium text-slate-500">Average Power Factor</div>
                   <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
-                    {kpis.avgPf.toFixed(2)} PF
+                    {isScopeTransitioning ? '— PF' : `${kpis.avgPf.toFixed(2)} PF`}
                   </div>
                   <div
                     className={`mt-1 text-xs ${
+                      isScopeTransitioning ||
                       (activeSummary ? activeSummary.reading_count === 0 : scopedReadings.length === 0)
                         ? 'text-slate-400'
                         : kpis.avgPf < 0.9
@@ -1093,11 +1108,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                           : 'text-emerald-700'
                     }`}
                   >
-                    {(activeSummary ? activeSummary.reading_count === 0 : scopedReadings.length === 0)
-                      ? 'Awaiting interval telemetry'
-                      : kpis.avgPf < 0.9
-                        ? 'Below 0.90 utility penalty threshold'
-                        : 'Compliant (>= 0.90 target)'}
+                    {isScopeTransitioning
+                      ? 'Loading power factor...'
+                      : (activeSummary ? activeSummary.reading_count === 0 : scopedReadings.length === 0)
+                        ? 'Awaiting interval telemetry'
+                        : kpis.avgPf < 0.9
+                          ? 'Below 0.90 utility penalty threshold'
+                          : 'Compliant (>= 0.90 target)'}
                   </div>
                 </div>
 
@@ -1107,18 +1124,20 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2.5">
                     <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
-                      {kpis.openAnomaliesCount}
+                      {isScopeTransitioning ? '—' : kpis.openAnomaliesCount}
                     </span>
                     <span className="text-xs font-medium text-red-600">
-                      {kpis.criticalCount} Critical
+                      {isScopeTransitioning ? '— Critical' : `${kpis.criticalCount} Critical`}
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
-                    {kpis.hasQuantifiedSavings
-                      ? `${formatCurrency(kpis.potentialSavingsAmount, facilityCurrency)}/yr identified savings`
-                      : kpis.unquantifiedInsightsCount > 0
-                        ? `${kpis.unquantifiedInsightsCount} insight(s) awaiting tariff quantification`
-                        : `${formatCurrency(0, facilityCurrency)}/yr identified savings`}
+                    {isScopeTransitioning
+                      ? 'Loading insights...'
+                      : kpis.hasQuantifiedSavings
+                        ? `${formatCurrency(kpis.potentialSavingsAmount, facilityCurrency)}/yr identified savings`
+                        : kpis.unquantifiedInsightsCount > 0
+                          ? `${kpis.unquantifiedInsightsCount} insight(s) awaiting tariff quantification`
+                          : `${formatCurrency(0, facilityCurrency)}/yr identified savings`}
                   </div>
                 </div>
               </section>

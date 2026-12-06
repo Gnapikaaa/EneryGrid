@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.cli.seed_demo import run_seed
+from app.cli.seed_demo import DEMO_FACILITIES, run_seed
 from app.core.config import Settings
 from app.core.database import get_db
 from app.main import create_app
@@ -40,25 +40,37 @@ def test_seed_demo_is_idempotent_and_generates_anomalies_and_insights(
             password=admin_pw,
             anchor_utc=anchor,
         )
-        assert first.facilities_created == 2
-        assert first.zones_created == 4
-        assert first.meters_created == 8
-        assert first.readings_inserted == 4 * (18 * 24) + 4 * 48
+        assert first.facilities_created == 6
+        assert first.zones_created == 20
+        assert first.meters_created == 46
+        assert first.readings_inserted > 35000
         assert first.readings_duplicates == 0
-        assert first.anomalies_total >= 4
-        assert first.anomalies_transitioned >= 2
-        assert first.insights_total >= 3
+        assert 50 <= first.anomalies_total <= 100
+        assert first.anomalies_transitioned >= 15
+        assert 20 <= first.insights_total <= 40
 
         login = client.post(
             "/auth/login",
             json={"email": "seed.admin@energygrid.example", "password": admin_pw},
         ).json()
         headers = {"Authorization": f"Bearer {login['access_token']}"}
-        all_anom = client.get("/anomalies", headers=headers, params={"page_size": 100}).json()["items"]
+        all_anom: list[dict[str, object]] = []
+        for fac in DEMO_FACILITIES:
+            all_anom.extend(
+                client.get(
+                    "/anomalies",
+                    headers=headers,
+                    params={"facility_id": fac["id"], "page_size": 100},
+                ).json()["items"]
+            )
         severities = {item["severity"] for item in all_anom}
         statuses = {item["status"] for item in all_anom}
         assert {"Elevated", "High", "Critical"}.issubset(severities)
-        assert {"Open", "Acknowledged", "Assigned"}.issubset(statuses)
+        assert {"Open", "Acknowledged", "Assigned", "Resolved"}.issubset(statuses)
+        active_alerts = [item for item in all_anom if item["status"] != "Resolved"]
+        transitioned = [item for item in all_anom if item["status"] != "Open"]
+        assert 30 <= len(active_alerts) <= 60
+        assert 15 <= len(transitioned) <= 30
 
         second = run_seed(
             client=client,  # type: ignore[arg-type]
