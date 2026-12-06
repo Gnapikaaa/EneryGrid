@@ -898,5 +898,53 @@ describe('EnergyGrid backend-integrated dashboard', () => {
     expect(res.truncated).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('hides deactivated facilities from dashboard facility switcher while keeping them in Manage Assets', async () => {
+    const baseMock = createBackendFetchMock();
+    const deactivatedFacility: FacilityResponse = {
+      ...FACILITIES_FIXTURE[0],
+      id: 'qa-deactivated-tmp',
+      code: 'QA-TMP1',
+      name: 'QA Verify Temp Facility',
+      is_active: false,
+      deactivated_at: '2026-12-06T07:00:00Z',
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input.toString();
+      const url = new URL(urlStr);
+      const path = url.pathname.replace(/^\/api\/v1/, '');
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (path === '/facilities' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            items: [...FACILITIES_FIXTURE, deactivatedFacility],
+            total: FACILITIES_FIXTURE.length + 1,
+            page: 1,
+            page_size: 100,
+            pages: 1,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return baseMock(input, init);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<Dashboard user={ADMIN_USER} onLogout={vi.fn()} />);
+
+    const facilitySelect = await screen.findByLabelText('Monitored Facility');
+    await waitFor(() => {
+      expect(within(facilitySelect).getByText('North Assembly Plant (PLT-NA01)')).toBeInTheDocument();
+    });
+    expect(
+      within(facilitySelect).queryByText('QA Verify Temp Facility (QA-TMP1)')
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Assets' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Admin Infrastructure Management' });
+    expect(within(dialog).getByText('QA Verify Temp Facility')).toBeInTheDocument();
+    expect(within(dialog).getByText('[Deactivated]')).toBeInTheDocument();
+  });
 });
 

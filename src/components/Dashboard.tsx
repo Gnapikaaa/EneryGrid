@@ -169,14 +169,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         setFacilitiesRaw(res.items);
 
         setFacilityId((current) => {
-          if (preferredFacilityId && res.items.some((f) => f.id === preferredFacilityId)) {
+          if (
+            preferredFacilityId &&
+            res.items.some((f) => f.id === preferredFacilityId && f.is_active)
+          ) {
             return preferredFacilityId;
           }
-          if (current && res.items.some((f) => f.id === current)) {
+          if (current && res.items.some((f) => f.id === current && f.is_active)) {
             return current;
           }
           const firstActive = res.items.find((f) => f.is_active);
-          return firstActive?.id ?? res.items[0]?.id ?? null;
+          return firstActive?.id ?? null;
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -279,9 +282,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
   }, [facilityId, selectedZoneId, timeWindow, sourceScope, refreshNonce]);
 
   const facilities = useMemo(() => facilitiesRaw.map(mapFacilityResponse), [facilitiesRaw]);
+  const activeFacilities = useMemo(
+    () => facilities.filter((f) => f.isActive),
+    [facilities]
+  );
   const activeFacility = useMemo(
-    () => facilities.find((f) => f.id === facilityId) ?? null,
-    [facilities, facilityId]
+    () => activeFacilities.find((f) => f.id === facilityId) ?? null,
+    [activeFacilities, facilityId]
   );
 
   const facilityTimezone = activeFacility?.timezone ?? 'UTC';
@@ -737,16 +744,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           <select
             id="facility-select"
             value={facilityId ?? ''}
-            disabled={facilitiesLoading || facilities.length === 0}
+            disabled={facilitiesLoading || activeFacilities.length === 0}
             onChange={(e) => handleFacilityChange(e.target.value)}
             className="w-full px-2.5 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-sky-600 disabled:opacity-60"
           >
-            {facilities.length === 0 ? (
+            {activeFacilities.length === 0 ? (
               <option value="">
                 {facilitiesLoading ? 'Loading facilities...' : 'No facilities available'}
               </option>
             ) : (
-              facilities.map((fac) => (
+              activeFacilities.map((fac) => (
                 <option key={fac.id} value={fac.id}>
                   {fac.name} ({fac.code})
                 </option>
@@ -978,7 +985,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
             </div>
           )}
 
-          {!facilitiesLoading && !facilitiesError && facilities.length === 0 ? (
+          {!facilitiesLoading && !facilitiesError && activeFacilities.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-lg p-10 text-center space-y-3">
               <Building2 className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
               <h2 className="text-base font-semibold text-slate-900">
@@ -1343,7 +1350,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       <ExportCsvModal
         isOpen={exportModalOpen}
         onClose={() => setExportModalOpen(false)}
-        facilities={facilities}
+        facilities={activeFacilities}
         dashboardFacilityId={facilityId}
         dashboardZones={zonesRaw}
         dashboardMeters={metersRaw}
